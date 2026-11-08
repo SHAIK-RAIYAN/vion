@@ -73,7 +73,7 @@ const deleteVideo = asyncHandler(async (req: Request, res: Response) => {
     throw new AppError("Video ID is required.", 400);
   }
 
-  const result = await videoService.deleteVideo(targetId, req.user.id);
+  const result = await videoService.deleteVideo(targetId, req.user.id, req.user.email);
   res.status(200).json({
     success: true,
     message: result.message,

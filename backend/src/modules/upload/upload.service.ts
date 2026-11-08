@@ -36,11 +36,11 @@ const { Upload, Channel, Video } = db.orm.public;
  * Creates an upload session record and issues temporary direct storage credentials.
  */
 export async function createUpload(input: CreateUploadInput, userId: string) {
-  const data = createUploadSchema.parse(input);
-
-  if (data.fileSize && data.fileSize > MAX_VIDEO_SIZE_BYTES) {
+  if (input && typeof (input as any).fileSize === "number" && (input as any).fileSize > MAX_VIDEO_SIZE_BYTES) {
     throw new AppError("Video must be 50 MB or smaller.", 413, "FILE_TOO_LARGE");
   }
+
+  const data = createUploadSchema.parse(input);
 
   const channel = await Channel.where({ userId }).first();
   if (!channel) {
@@ -68,6 +68,35 @@ export async function createUpload(input: CreateUploadInput, userId: string) {
     expiresInSeconds: 3600,
   });
 
+  // Normalize tags: lowercase, trim, remove duplicate tokens, join as clean comma-separated list
+  let cleanTags: string | null = null;
+  if (data.tags) {
+    const rawTokens = data.tags
+      .split(/[,\s]+/)
+      .map((t) => t.trim().toLowerCase().replace(/[^a-zA-Z0-9_-]/g, ""))
+      .filter((t) => t.length > 0);
+    const uniqueTokens = Array.from(new Set(rawTokens));
+    if (uniqueTokens.length > 0) {
+      cleanTags = uniqueTokens.join(", ");
+    }
+  }
+
+  // Infer category if not provided
+  let cleanCategory = data.category || null;
+  if (!cleanCategory && cleanTags) {
+    if (cleanTags.includes("car") || cleanTags.includes("drift") || cleanTags.includes("jdm") || cleanTags.includes("toyota")) {
+      cleanCategory = "Cars";
+    } else if (cleanTags.includes("anime") || cleanTags.includes("manga") || cleanTags.includes("sukuna") || cleanTags.includes("gojo")) {
+      cleanCategory = "Anime";
+    } else if (cleanTags.includes("nature") || cleanTags.includes("forest") || cleanTags.includes("ocean") || cleanTags.includes("grass")) {
+      cleanCategory = "Nature";
+    } else if (cleanTags.includes("city") || cleanTags.includes("cyberpunk") || cleanTags.includes("urban") || cleanTags.includes("lofi")) {
+      cleanCategory = "City";
+    } else if (cleanTags.includes("space") || cleanTags.includes("scifi") || cleanTags.includes("galaxy") || cleanTags.includes("black hole")) {
+      cleanCategory = "Sci-Fi";
+    }
+  }
+
   // Create Upload record with initial UPLOADING status only after URL is successfully generated
   const upload = await Upload.create({
     id: uploadId,
@@ -77,12 +106,12 @@ export async function createUpload(input: CreateUploadInput, userId: string) {
     thumbnailUrl: data.thumbnailUrl || null,
     visibility: data.visibility || "PRIVATE",
     processingStatus: "UPLOADING",
-    category: data.category || null,
+    category: cleanCategory,
     mood: data.mood || null,
     visualStyle: data.visualStyle || null,
     colorTone: data.colorTone || null,
     environment: data.environment || null,
-    tags: data.tags || null,
+    tags: cleanTags,
   });
 
   return {
@@ -110,11 +139,11 @@ export async function createUpload(input: CreateUploadInput, userId: string) {
  * Generates or renews a secure direct upload capability for an upload.
  */
 export async function createPresignedUrl(input: PresignedUrlInput, userId: string) {
-  const data = presignedUrlSchema.parse(input);
-
-  if (data.fileSize && data.fileSize > MAX_VIDEO_SIZE_BYTES) {
+  if (input && typeof (input as any).fileSize === "number" && (input as any).fileSize > MAX_VIDEO_SIZE_BYTES) {
     throw new AppError("Video must be 50 MB or smaller.", 413, "FILE_TOO_LARGE");
   }
+
+  const data = presignedUrlSchema.parse(input);
 
   const channel = await Channel.where({ userId }).first();
   if (!channel) {
@@ -429,7 +458,16 @@ export async function finalizeUpload(
   }
   verifiedStorageKey = `${expectedFolder}/${mediaFile.name}`;
 
-  const rawSizeBytes = (mediaFile as any).metadata?.size || 0;
+  const rawSizeBytes = (mediaFile as any).metadata?.size ?? (mediaFile as any).size ?? 0;
+  if (rawSizeBytes <= 0) {
+    await storageService.deleteFiles(STORAGE_RAW_BUCKET, [verifiedStorageKey]);
+    await Upload.where({ id: uploadId }).update({ processingStatus: "FAILED" });
+    throw new AppError(
+      "Uploaded video file is empty or corrupted. Please re-upload.",
+      400,
+      "INVALID_FILE_SIZE",
+    );
+  }
   if (rawSizeBytes > MAX_VIDEO_SIZE_BYTES) {
     // Enforce maximum size: clean up oversized object and mark failed
     await storageService.deleteFiles(STORAGE_RAW_BUCKET, [verifiedStorageKey]);
@@ -491,39 +529,11 @@ export async function finalizeUpload(
 
 /**
  * 8. DELETE /api/v1/uploads/:uploadId
- * Cancels or soft-deletes an upload session and cleans up raw storage objects.
+ * Permanently deletes a video/upload session, removing all storage assets and database records.
  */
-export async function deleteUpload(uploadId: string, userId: string) {
-  const upload = await Upload.where({ id: uploadId, isDeleted: false })
-    .include("channel", (c) => c.select("id", "userId"))
-    .first();
-
-  if (!upload) {
-    throw new AppError("Upload not found.", 404, "UPLOAD_NOT_FOUND");
-  }
-
-  if (upload.channel.userId !== userId) {
-    throw new AppError("You do not have permission to delete this upload.", 403, "FORBIDDEN");
-  }
-
-  // 1. Soft-delete in database
-  await Upload.where({ id: uploadId }).update({ isDeleted: true });
-
-  // 2. Safe cleanup of raw objects in storage
-  if (isStorageConfigured()) {
-    try {
-      const folder = `raw/${upload.channel.id}/${uploadId}`;
-      const files = await storageService.listFiles(STORAGE_RAW_BUCKET, folder);
-      if (files && files.length > 0) {
-        const filePaths = files.map((f) => `${folder}/${f.name}`);
-        await storageService.deleteFiles(STORAGE_RAW_BUCKET, filePaths);
-      }
-    } catch (err: any) {
-      console.warn("[Upload Service] Cleanup storage files warning:", err.message);
-    }
-  }
-
-  return { message: "Upload session deleted successfully." };
+export async function deleteUpload(uploadId: string, userId: string, userEmail?: string) {
+  const { deleteVideo } = await import("../video/video.service");
+  return deleteVideo(uploadId, userId, userEmail);
 }
 
 /**

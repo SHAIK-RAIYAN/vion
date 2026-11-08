@@ -11,6 +11,7 @@ import {
   STORAGE_PROCESSED_BUCKET,
   STORAGE_THUMBNAILS_BUCKET,
   STORAGE_PUBLIC_URL,
+  MAX_VIDEO_SIZE_BYTES,
   isStorageConfigured,
 } from "../config/config";
 import { AppError } from "../utils/AppError";
@@ -128,13 +129,13 @@ export async function ensureStorageBucketsExist(): Promise<void> {
     if (!existingNames.has(STORAGE_RAW_BUCKET)) {
       await client.storage.createBucket(STORAGE_RAW_BUCKET, {
         public: false,
-        fileSizeLimit: 50 * 1024 * 1024,
+        fileSizeLimit: MAX_VIDEO_SIZE_BYTES,
         allowedMimeTypes: ["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"],
       });
     } else {
       await client.storage.updateBucket(STORAGE_RAW_BUCKET, {
         public: false,
-        fileSizeLimit: 50 * 1024 * 1024,
+        fileSizeLimit: MAX_VIDEO_SIZE_BYTES,
         allowedMimeTypes: ["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"],
       });
     }
@@ -244,15 +245,17 @@ export async function uploadFile(
   bucket: string,
   path: string,
   fileBody: Buffer | Uint8Array | Blob,
-  options: { contentType?: string; upsert?: boolean } = {},
+  options: { contentType?: string; upsert?: boolean; cacheControl?: string } = {},
 ): Promise<{ path: string; id?: string }> {
   const client = getSupabaseClient();
+  const cacheControl = options.cacheControl || (bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
 
   let { data, error } = await client.storage
     .from(bucket)
     .upload(path, fileBody, {
       contentType: options.contentType || "application/octet-stream",
       upsert: options.upsert ?? false,
+      cacheControl,
     });
 
   // If the bucket doesn't exist yet, attempt to initialize it and retry once
@@ -263,6 +266,7 @@ export async function uploadFile(
       .upload(path, fileBody, {
         contentType: options.contentType || "application/octet-stream",
         upsert: options.upsert ?? false,
+        cacheControl,
       });
     data = retry.data;
     error = retry.error;
@@ -290,7 +294,7 @@ export async function uploadFileFromDisk(
   bucket: string,
   storagePath: string,
   localFilePath: string,
-  options: { contentType?: string; upsert?: boolean } = {},
+  options: { contentType?: string; upsert?: boolean; cacheControl?: string } = {},
 ): Promise<{ path: string; id?: string }> {
   if (!fs.existsSync(localFilePath)) {
     throw new AppError(`File not found on disk: ${localFilePath}`, 404, "FILE_NOT_FOUND");
@@ -298,12 +302,14 @@ export async function uploadFileFromDisk(
 
   const client = getSupabaseClient();
   const fileStream = fs.createReadStream(localFilePath);
+  const cacheControl = options.cacheControl || (bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
 
   let { data, error } = await client.storage
     .from(bucket)
     .upload(storagePath, fileStream as any, {
       contentType: options.contentType || "application/octet-stream",
       upsert: options.upsert ?? false,
+      cacheControl,
     });
 
   // If the bucket doesn't exist yet, attempt to initialize it and retry once
@@ -315,6 +321,7 @@ export async function uploadFileFromDisk(
       .upload(storagePath, retryStream as any, {
         contentType: options.contentType || "application/octet-stream",
         upsert: options.upsert ?? false,
+        cacheControl,
       });
     data = retry.data;
     error = retry.error;
@@ -447,6 +454,124 @@ export async function listFiles(
   }
 
   return data || [];
+}
+
+/**
+ * Recursively deletes all files within a specific folder prefix in a Supabase Storage bucket.
+ * Handles subdirectories (e.g. hls manifests + .ts segments, mp4 renditions).
+ */
+export async function deleteStorageFolder(bucket: string, folderPrefix: string): Promise<string[]> {
+  if (!isStorageConfigured()) return [];
+  const client = getSupabaseClient();
+  const cleanPrefix = folderPrefix.replace(/^\/+|\/+$/g, "");
+  const deletedPaths: string[] = [];
+
+  async function listAllPaths(currentFolder: string): Promise<string[]> {
+    const paths: string[] = [];
+    const { data, error } = await client.storage.from(bucket).list(currentFolder, {
+      limit: 1000,
+      sortBy: { column: "name", order: "asc" },
+    });
+    if (error || !data) return paths;
+
+    for (const item of data) {
+      const itemPath = currentFolder ? `${currentFolder}/${item.name}` : item.name;
+      // In Supabase Storage, folder items have metadata: null or id: null
+      if (item.id === null || (item as any).metadata === null) {
+        const subPaths = await listAllPaths(itemPath);
+        paths.push(...subPaths);
+      } else {
+        paths.push(itemPath);
+      }
+    }
+    return paths;
+  }
+
+  try {
+    const allFiles = await listAllPaths(cleanPrefix);
+    if (allFiles.length > 0) {
+      const batchSize = 100;
+      for (let i = 0; i < allFiles.length; i += batchSize) {
+        const batch = allFiles.slice(i, i + batchSize);
+        const { error } = await client.storage.from(bucket).remove(batch);
+        if (error) {
+          throw new AppError(
+            `Failed to remove storage objects in bucket ${bucket}: ${error.message}`,
+            500,
+            "STORAGE_DELETE_ERROR",
+          );
+        }
+        deletedPaths.push(...batch);
+      }
+    }
+  } catch (err: any) {
+    if (err instanceof AppError) throw err;
+    console.warn(`[Storage Service] Notice removing folder ${cleanPrefix} in ${bucket}:`, err.message);
+  }
+  return deletedPaths;
+}
+
+/**
+ * Removes every storage object belonging exclusively to a video:
+ * - RAW bucket: raw/{channelId}/{videoId}
+ * - PROCESSED bucket: processed/{channelId}/{videoId} (hls manifests, ts segments, mp4 renditions)
+ * - THUMBNAILS bucket: thumbnails/{channelId}/{videoId}
+ * - Direct rendition URL paths if any are stored outside standard structure
+ */
+export async function deleteAllVideoAssets(
+  channelId: string,
+  videoId: string,
+  extraPaths?: {
+    renditionUrls?: string[];
+    thumbnailUrl?: string | null;
+  },
+): Promise<{ deletedRaw: string[]; deletedProcessed: string[]; deletedThumbnails: string[] }> {
+  if (!isStorageConfigured()) {
+    return { deletedRaw: [], deletedProcessed: [], deletedThumbnails: [] };
+  }
+
+  // 1. RAW bucket files
+  const rawFolder = `raw/${channelId}/${videoId}`;
+  const deletedRaw = await deleteStorageFolder(STORAGE_RAW_BUCKET, rawFolder);
+
+  // Check if any rendition URLs specifically pointed to RAW bucket
+  if (extraPaths?.renditionUrls && extraPaths.renditionUrls.length > 0) {
+    const rawSpecificPaths: string[] = [];
+    for (const rUrl of extraPaths.renditionUrls) {
+      if (rUrl.includes(`/${STORAGE_RAW_BUCKET}/`)) {
+        const key = rUrl.split(`/${STORAGE_RAW_BUCKET}/`)[1]?.split("?")[0];
+        if (key && !deletedRaw.includes(key)) rawSpecificPaths.push(decodeURIComponent(key));
+      } else if (rUrl.startsWith("raw/")) {
+        if (!deletedRaw.includes(rUrl)) rawSpecificPaths.push(rUrl);
+      }
+    }
+    if (rawSpecificPaths.length > 0) {
+      await deleteFiles(STORAGE_RAW_BUCKET, rawSpecificPaths).catch(() => {});
+      deletedRaw.push(...rawSpecificPaths);
+    }
+  }
+
+  // 2. PROCESSED bucket files (HLS master playlist, variant playlists, ts segments, MP4 renditions)
+  const processedFolder = `processed/${channelId}/${videoId}`;
+  const deletedProcessed = await deleteStorageFolder(STORAGE_PROCESSED_BUCKET, processedFolder);
+
+  // 3. THUMBNAILS bucket files
+  const thumbnailFolder = `thumbnails/${channelId}/${videoId}`;
+  const deletedThumbnails = await deleteStorageFolder(STORAGE_THUMBNAILS_BUCKET, thumbnailFolder);
+
+  // If thumbnailUrl specifically references another key in THUMBNAILS bucket
+  if (extraPaths?.thumbnailUrl) {
+    const tUrl = extraPaths.thumbnailUrl;
+    if (tUrl.includes(`/${STORAGE_THUMBNAILS_BUCKET}/`)) {
+      const key = tUrl.split(`/${STORAGE_THUMBNAILS_BUCKET}/`)[1]?.split("?")[0];
+      if (key && !deletedThumbnails.includes(key)) {
+        await deleteFiles(STORAGE_THUMBNAILS_BUCKET, [decodeURIComponent(key)]).catch(() => {});
+        deletedThumbnails.push(key);
+      }
+    }
+  }
+
+  return { deletedRaw, deletedProcessed, deletedThumbnails };
 }
 
 /**

@@ -136,7 +136,7 @@ const deleteUpload = asyncHandler(async (req: Request, res: Response) => {
     throw new AppError("Upload ID is required.", 400);
   }
 
-  const result = await uploadService.deleteUpload(targetId, req.user.id);
+  const result = await uploadService.deleteUpload(targetId, req.user.id, req.user.email);
   res.status(200).json({
     success: true,
     message: result.message,

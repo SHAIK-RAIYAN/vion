@@ -1,4 +1,4 @@
-import { describe, it, expect } from "bun:test";
+import { describe, it, expect, spyOn } from "bun:test";
 import {
   publishVideo,
   getVideoById,
@@ -6,8 +6,11 @@ import {
   getManifest,
   getVideoDownload,
   shouldIncrementView,
+  deleteVideo,
 } from "./video.service";
-import { db } from "../../prisma/db";
+import * as storageService from "../../services/storageService";
+import { ADMIN_EMAILS } from "../../config/config";
+import { db, pgPool } from "../../prisma/db";
 import { AppError } from "../../utils/AppError";
 
 describe("Video Publication, Visibility & HLS Playback Delivery", () => {
@@ -688,6 +691,192 @@ describe("Video Publication, Visibility & HLS Playback Delivery", () => {
         await expect(getVideoDownload("upl_no_renditions")).rejects.toThrow(AppError);
       } finally {
         (db.orm.public.Upload as any).where = originalUploadWhere;
+      }
+    });
+  });
+
+  describe("Owner-Authorized Video Deletion (Permanent)", () => {
+    const videoToDelete = {
+      id: "vid_del_123",
+      channelId: "chan_owner_1",
+      title: "Video To Delete",
+      processingStatus: "COMPLETED",
+      visibility: "PUBLIC",
+      thumbnailUrl: "https://example.com/thumb.jpg",
+      isDeleted: false,
+      channel: {
+        id: "chan_owner_1",
+        userId: "user_owner_123",
+      },
+      videos: [{ id: "v_rend_1", resolution: "1080p", url: "processed/chan_owner_1/vid_del_123/mp4/1080p.mp4" }],
+    };
+
+    it("rejects non-owner, non-admin deletion attempts with 403 Forbidden", async () => {
+      const originalWhere = db.orm.public.Upload.where;
+      (db.orm.public.Upload as any).where = () => ({
+        include() {
+          return this;
+        },
+        first: async () => videoToDelete,
+      });
+
+      try {
+        await expect(
+          deleteVideo("vid_del_123", "unauthorized_stranger_456"),
+        ).rejects.toMatchObject({
+          statusCode: 403,
+          code: "FORBIDDEN",
+        });
+      } finally {
+        (db.orm.public.Upload as any).where = originalWhere;
+      }
+    });
+
+    it("rejects deletion of non-existent video with 404 Not Found", async () => {
+      const originalWhere = db.orm.public.Upload.where;
+      (db.orm.public.Upload as any).where = () => ({
+        include() {
+          return this;
+        },
+        first: async () => null,
+      });
+
+      try {
+        await expect(
+          deleteVideo("non_existent_vid_999", "user_owner_123"),
+        ).rejects.toMatchObject({
+          statusCode: 404,
+          code: "VIDEO_NOT_FOUND",
+        });
+      } finally {
+        (db.orm.public.Upload as any).where = originalWhere;
+      }
+    });
+
+    it("successfully allows authenticated owner to permanently delete video and invokes storage cleanup", async () => {
+      const originalWhere = db.orm.public.Upload.where;
+      let deletedUpload = false;
+      let updatedStatus: any = null;
+
+      (db.orm.public.Upload as any).where = () => ({
+        include() {
+          return this;
+        },
+        first: async () => videoToDelete,
+        update: async (data: any) => {
+          updatedStatus = data;
+          return { ...videoToDelete, ...data };
+        },
+        delete: async () => {
+          deletedUpload = true;
+          return { count: 1 };
+        },
+      });
+
+      let storageCleanupCalled = false;
+      const storageSpy = spyOn(storageService, "deleteAllVideoAssets").mockImplementation(async () => {
+        storageCleanupCalled = true;
+        return { deletedRaw: [], deletedProcessed: [], deletedThumbnails: [] };
+      });
+      const poolSpy = spyOn(pgPool, "connect").mockImplementation(async () => ({
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      }) as any);
+
+      try {
+        const result = await deleteVideo("vid_del_123", "user_owner_123");
+        expect(result.success).toBe(true);
+        expect(result.videoId).toBe("vid_del_123");
+        expect(storageCleanupCalled).toBe(true);
+      } finally {
+        (db.orm.public.Upload as any).where = originalWhere;
+        storageSpy.mockRestore();
+        poolSpy.mockRestore();
+      }
+    });
+
+    it("allows configured administrators in ADMIN_EMAILS to delete any video", async () => {
+      const originalWhere = db.orm.public.Upload.where;
+      (db.orm.public.Upload as any).where = () => ({
+        include() {
+          return this;
+        },
+        first: async () => videoToDelete,
+        update: async () => ({ ...videoToDelete, isDeleted: true }),
+        delete: async () => ({ count: 1 }),
+      });
+
+      const storageSpy = spyOn(storageService, "deleteAllVideoAssets").mockImplementation(async () => ({
+        deletedRaw: [],
+        deletedProcessed: [],
+        deletedThumbnails: [],
+      }));
+      const poolSpy = spyOn(pgPool, "connect").mockImplementation(async () => ({
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      }) as any);
+
+      ADMIN_EMAILS.push("admin@vion.app");
+      try {
+        const result = await deleteVideo(
+          "vid_del_123",
+          "stranger_admin_id",
+          "admin@vion.app",
+        );
+        expect(result.success).toBe(true);
+      } finally {
+        const idx = ADMIN_EMAILS.indexOf("admin@vion.app");
+        if (idx !== -1) ADMIN_EMAILS.splice(idx, 1);
+        (db.orm.public.Upload as any).where = originalWhere;
+        storageSpy.mockRestore();
+        poolSpy.mockRestore();
+      }
+    });
+
+    it("ensures repeated deletion of an already-deleted video safely returns 404", async () => {
+      let isFirstCall = true;
+      const originalWhere = db.orm.public.Upload.where;
+      (db.orm.public.Upload as any).where = () => ({
+        include() {
+          return this;
+        },
+        first: async () => {
+          if (isFirstCall) {
+            isFirstCall = false;
+            return videoToDelete;
+          }
+          return null; // Deleted in subsequent query
+        },
+        update: async () => ({ ...videoToDelete, isDeleted: true }),
+        delete: async () => ({ count: 1 }),
+      });
+
+      const storageSpy = spyOn(storageService, "deleteAllVideoAssets").mockImplementation(async () => ({
+        deletedRaw: [],
+        deletedProcessed: [],
+        deletedThumbnails: [],
+      }));
+      const poolSpy = spyOn(pgPool, "connect").mockImplementation(async () => ({
+        query: async () => ({ rows: [] }),
+        release: () => {},
+      }) as any);
+
+      try {
+        // First deletion succeeds
+        const first = await deleteVideo("vid_del_123", "user_owner_123");
+        expect(first.success).toBe(true);
+
+        // Repeated deletion call encounters missing record and rejects with 404
+        await expect(
+          deleteVideo("vid_del_123", "user_owner_123"),
+        ).rejects.toMatchObject({
+          statusCode: 404,
+          code: "VIDEO_NOT_FOUND",
+        });
+      } finally {
+        (db.orm.public.Upload as any).where = originalWhere;
+        storageSpy.mockRestore();
+        poolSpy.mockRestore();
       }
     });
   });
