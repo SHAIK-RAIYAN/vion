@@ -41,6 +41,24 @@ const QUALITY_META: Record<
   string,
   { label: string; tag: string; icon: React.ReactNode; desc: string }
 > = {
+  "4k": {
+    label: "4K Ultra HD",
+    tag: "Ultra 2160p",
+    icon: <Sparkles className="w-4 h-4 text-amber-400" />,
+    desc: "4K ultra-sharp resolution • Best for OLED & large displays",
+  },
+  "2160p": {
+    label: "4K Ultra HD",
+    tag: "Ultra 2160p",
+    icon: <Sparkles className="w-4 h-4 text-amber-400" />,
+    desc: "4K ultra-sharp resolution • Best for OLED & large displays",
+  },
+  "1440p": {
+    label: "1440p 2K QHD",
+    tag: "Quad HD",
+    icon: <Sparkles className="w-4 h-4 text-indigo-400" />,
+    desc: "1440p Quad HD • Crystal clear gaming displays",
+  },
   "1080p": {
     label: "1080p Full HD",
     tag: "Best Quality",

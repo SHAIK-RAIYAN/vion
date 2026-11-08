@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { CurtainLink } from "@/components/transitions";
 import { api } from "@/lib/api";
 import type { Upload, Comment, LikeStatus } from "@/types/api";
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { HlsVideoPlayer } from "@/components/video/HlsVideoPlayer";
 import { DownloadModal } from "@/components/video/DownloadModal";
+import { DeleteVideoModal } from "@/components/video/DeleteVideoModal";
 import {
   ArrowLeft,
   UserCheck,
@@ -80,6 +82,12 @@ export function WatchContent({ id }: { id: string }) {
   const [downloadingQuality, setDownloadingQuality] = useState<string | null>(null);
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
 
+  // Deletion state
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+
+  // Related Wallpapers
+  const [relatedVideos, setRelatedVideos] = useState<Upload[]>([]);
+
   // Comments state
   const [comments, setComments] = useState<Comment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(false);
@@ -90,6 +98,7 @@ export function WatchContent({ id }: { id: string }) {
   const [initialProgressSeconds, setInitialProgressSeconds] = useState(0);
 
   const { user, openAuthModal } = useAuth();
+  const router = useRouter();
   const watchContainerRef = useRef<HTMLDivElement>(null);
   const hasInitialVideo = useRef(Boolean(video));
 
@@ -199,6 +208,22 @@ export function WatchContent({ id }: { id: string }) {
       loadComments();
     }
   }, [video, loadComments]);
+
+  // Load related wallpapers
+  useEffect(() => {
+    let isMounted = true;
+    api.feed
+      .get(1, 9)
+      .then((res) => {
+        if (isMounted && res.items) {
+          setRelatedVideos(res.items.filter((item) => item.id !== id).slice(0, 6));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [id]);
 
   // Toggle Subscription
   const handleToggleSub = async () => {
@@ -573,6 +598,20 @@ export function WatchContent({ id }: { id: string }) {
                   </Button>
                 )}
 
+                {/* Owner Delete Action */}
+                {isOwner && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setIsDeleteModalOpen(true)}
+                    className="text-xs font-semibold rounded-full gap-1.5 h-8 px-3.5 border-red-500/30 text-red-400 hover:text-red-300 hover:bg-red-500/10 hover:border-red-500/50 cursor-pointer transition-colors"
+                    title="Permanently delete this wallpaper"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </Button>
+                )}
+
                 {/* Views & Date metrics */}
                 <div className="flex items-center gap-2 text-xs text-muted-foreground ml-2">
                   <span className="flex items-center gap-1">
@@ -719,6 +758,65 @@ export function WatchContent({ id }: { id: string }) {
             )}
           </div>
 
+          {/* RELATED WALLPAPERS SECTION */}
+          {relatedVideos.length > 0 && (
+            <div className="space-y-4 pt-6 border-t border-border">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Film className="w-4 h-4 text-(--brand)" />
+                  <h2 className="text-base font-bold text-foreground">
+                    Related Wallpapers
+                  </h2>
+                </div>
+                <CurtainLink
+                  href="/"
+                  className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Explore All
+                </CurtainLink>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                {relatedVideos.map((item) => (
+                  <CurtainLink
+                    key={item.id}
+                    href={`/watch/${item.id}`}
+                    className="group relative rounded-2xl overflow-hidden bg-card border border-border/80 hover:border-(--brand)/50 transition-all hover:scale-[1.02] duration-300 block shadow-sm hover:shadow-xl"
+                  >
+                    <div className="aspect-video w-full relative bg-neutral-900 overflow-hidden">
+                      {item.thumbnailUrl ? (
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={item.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-neutral-600">
+                          <Film className="w-8 h-8" />
+                        </div>
+                      )}
+                      {item.videos?.[0]?.resolution && (
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold bg-black/80 text-white backdrop-blur-xs">
+                          {item.videos[0].resolution}
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-3 space-y-1">
+                      <h3 className="text-xs font-semibold text-foreground truncate group-hover:text-(--brand) transition-colors">
+                        {item.title}
+                      </h3>
+                      {item.channel?.channelName && (
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {item.channel.channelName}
+                        </p>
+                      )}
+                    </div>
+                  </CurtainLink>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Download Resolution Selection Modal */}
           <DownloadModal
             isOpen={isDownloadModalOpen}
@@ -728,6 +826,22 @@ export function WatchContent({ id }: { id: string }) {
             renditions={availableRenditions}
             onDownload={handleDownload}
             downloadingQuality={downloadingQuality}
+          />
+
+          {/* Permanent Video Deletion Modal */}
+          <DeleteVideoModal
+            isOpen={isDeleteModalOpen}
+            onClose={() => setIsDeleteModalOpen(false)}
+            videoId={video.id}
+            videoTitle={video.title}
+            thumbnailUrl={video.thumbnailUrl}
+            resolution={video.videos?.[0]?.resolution}
+            onDeleted={() => {
+              try {
+                sessionStorage.removeItem(`vion_hero_video_${video.id}`);
+              } catch {}
+              router.push("/");
+            }}
           />
         </div>
       </ReusableErrorBoundary>

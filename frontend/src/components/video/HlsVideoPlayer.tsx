@@ -78,6 +78,11 @@ export function HlsVideoPlayer({
   const [currentLevel, setCurrentLevel] = useState<number>(-1); // -1 = Auto
   const [showSettingsMenu, setShowSettingsMenu] = useState(false);
 
+  // Scrubber Hover Tooltip
+  const [hoverTime, setHoverTime] = useState<number | null>(null);
+  const [hoverPos, setHoverPos] = useState<number>(0);
+  const scrubberRef = useRef<HTMLDivElement>(null);
+
   // Progress synchronization throttle tracking
   const lastSyncedTimeRef = useRef<number>(-1);
   const currentTimeRef = useRef<number>(0);
@@ -245,8 +250,21 @@ export function HlsVideoPlayer({
 
     return () => {
       if (hlsRef.current) {
-        hlsRef.current.destroy();
+        try {
+          hlsRef.current.stopLoad();
+          hlsRef.current.destroy();
+        } catch {}
         hlsRef.current = null;
+      }
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute("src");
+          while (video.firstChild) {
+            video.removeChild(video.firstChild);
+          }
+          video.load();
+        } catch {}
       }
     };
   }, [manifestUrl, directUrl, isProcessing, initialProgressSeconds, availableResolutions]);
@@ -366,10 +384,10 @@ export function HlsVideoPlayer({
     }
   }, []);
 
-  // Keyboard shortcuts (Space, Left, Right, M, F)
+  // Keyboard shortcuts (Space/K, Left/Right/J/L, Up/Down, M, F)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Only when video is in view or active element is not an input
+      // Only when active element is not an input or textarea
       if (["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName || "")) {
         return;
       }
@@ -377,7 +395,7 @@ export function HlsVideoPlayer({
       const video = videoRef.current;
       if (!video) return;
 
-      if (e.code === "Space") {
+      if (e.code === "Space" || e.code === "KeyK") {
         e.preventDefault();
         togglePlay();
       } else if (e.code === "ArrowLeft") {
@@ -386,6 +404,24 @@ export function HlsVideoPlayer({
       } else if (e.code === "ArrowRight") {
         e.preventDefault();
         video.currentTime = Math.min(video.duration || 0, video.currentTime + 5);
+      } else if (e.code === "KeyJ") {
+        e.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 10);
+      } else if (e.code === "KeyL") {
+        e.preventDefault();
+        video.currentTime = Math.min(video.duration || 0, video.currentTime + 10);
+      } else if (e.code === "ArrowUp") {
+        e.preventDefault();
+        const newVol = Math.min(1, (video.volume || 0) + 0.05);
+        video.volume = newVol;
+        setVolume(newVol);
+        setIsMuted(false);
+      } else if (e.code === "ArrowDown") {
+        e.preventDefault();
+        const newVol = Math.max(0, (video.volume || 0) - 0.05);
+        video.volume = newVol;
+        setVolume(newVol);
+        setIsMuted(newVol === 0);
       } else if (e.code === "KeyM") {
         e.preventDefault();
         toggleMute();
@@ -409,6 +445,19 @@ export function HlsVideoPlayer({
       }
     }, 2800);
     setControlsTimeout(t);
+  };
+
+  const handleScrubberMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!scrubberRef.current || !duration) return;
+    const rect = scrubberRef.current.getBoundingClientRect();
+    const offsetX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+    const percent = (offsetX / rect.width) * 100;
+    setHoverPos(percent);
+    setHoverTime((percent / 100) * duration);
+  };
+
+  const handleScrubberMouseLeave = () => {
+    setHoverTime(null);
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -541,7 +590,22 @@ export function HlsVideoPlayer({
         )}
       >
         {/* Scrubber Progress Bar */}
-        <div className="relative w-full group/scrubber cursor-pointer mb-2">
+        <div
+          ref={scrubberRef}
+          onMouseMove={handleScrubberMouseMove}
+          onMouseLeave={handleScrubberMouseLeave}
+          className="relative w-full group/scrubber cursor-pointer mb-2"
+        >
+          {/* Hover Time Tooltip */}
+          {hoverTime !== null && (
+            <div
+              className="absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/90 backdrop-blur-md text-[10px] font-mono text-white border border-white/20 pointer-events-none shadow-lg z-30 select-none"
+              style={{ left: `${hoverPos}%` }}
+            >
+              {formatTime(hoverTime)}
+            </div>
+          )}
+
           {/* Background Bar */}
           <div className="relative w-full h-1.5 bg-white/20 rounded-full overflow-hidden group-hover/scrubber:h-2 transition-all">
             {/* Buffer progress */}
@@ -553,7 +617,7 @@ export function HlsVideoPlayer({
             />
             {/* Played progress */}
             <div
-              className="absolute left-0 top-0 bottom-0 bg-(--brand) rounded-full"
+              className="absolute left-0 top-0 bottom-0 bg-(--brand) rounded-full shadow-[0_0_8px_rgba(255,60,0,0.6)]"
               style={{
                 width: `${duration > 0 ? (currentTime / duration) * 100 : 0}%`,
               }}
