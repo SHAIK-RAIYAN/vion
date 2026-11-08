@@ -84,17 +84,47 @@ export function VideoFeed({ searchQuery = "", initialFeed }: VideoFeedProps) {
     fetchVideos(1);
   }, [fetchVideos]);
 
-  // Client-side search filtering
+  // Client-side search filtering across title, tags, category, and visual metadata
   const filteredVideos = useMemo(() => {
     if (!searchQuery.trim()) return videos;
     const query = searchQuery.toLowerCase().trim();
-    return videos.filter(
-      (v) =>
-        v.title.toLowerCase().includes(query) ||
-        v.description?.toLowerCase().includes(query) ||
-        v.channel?.channelName?.toLowerCase().includes(query) ||
-        v.channel?.handle?.toLowerCase().includes(query),
-    );
+    const tokens = query.split(/\s+/).filter(Boolean);
+
+    return videos.filter((v) => {
+      const titleLower = v.title.toLowerCase();
+      const descLower = (v.description || "").toLowerCase();
+      const tagsLower = (v.tags || "").toLowerCase();
+      const catLower = (v.category || "").toLowerCase();
+      const moodLower = (v.mood || "").toLowerCase();
+      const styleLower = (v.visualStyle || "").toLowerCase();
+      const envLower = (v.environment || "").toLowerCase();
+      const channelLower = (v.channel?.channelName || "").toLowerCase();
+      const handleLower = (v.channel?.handle || "").toLowerCase();
+
+      // Direct full-string containment in any field
+      if (
+        titleLower.includes(query) ||
+        descLower.includes(query) ||
+        tagsLower.includes(query) ||
+        catLower.includes(query) ||
+        moodLower.includes(query) ||
+        styleLower.includes(query) ||
+        envLower.includes(query) ||
+        channelLower.includes(query) ||
+        handleLower.includes(query)
+      ) {
+        return true;
+      }
+
+      // Token-level matching (e.g. query "fast car" matches video with tag "car")
+      return tokens.some(
+        (token) =>
+          tagsLower.includes(token) ||
+          catLower.includes(token) ||
+          titleLower.includes(token) ||
+          descLower.includes(token),
+      );
+    });
   }, [videos, searchQuery]);
 
   // 1. Unauthenticated Subscriptions Feed State

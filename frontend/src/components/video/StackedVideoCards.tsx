@@ -43,8 +43,9 @@ const STACK_SLOTS = [
 
 // Maximum number of visible cards in the 3D stack (front card + 3 stacked behind)
 const MAX_VISIBLE_CARDS = 4;
-// Play video stream on front visible cards
-const PLAYBACK_SLOTS = MAX_VISIBLE_CARDS;
+// Maximum simultaneously playing videos across the homepage (Hard policy: maximum 3 active players)
+const MAX_ACTIVE_HOME_VIDEOS = 3;
+const PLAYBACK_SLOTS = MAX_ACTIVE_HOME_VIDEOS;
 
 // Velocity-based dynamic scroll acceleration constants
 const SLOW_DURATION = 0.76;        // Base duration for slow, deliberate scrolling
@@ -144,23 +145,46 @@ interface CardVideoPlayerProps {
   video: Upload;
   isActive: boolean;
   isFront: boolean;
+  slot: number;
+}
+
+// Development media diagnostics tracker
+const devDiagnostics = {
+  activeHlsCount: 0,
+  activeVideoElements: 0,
+};
+
+if (typeof window !== "undefined" && process.env.NODE_ENV === "development") {
+  (window as any).__vionMedia = {
+    getStats: () => ({
+      activeHlsCount: devDiagnostics.activeHlsCount,
+      activeVideoElements: devDiagnostics.activeVideoElements,
+      maxAllowedVideos: MAX_ACTIVE_HOME_VIDEOS,
+    }),
+  };
 }
 
 // =========================================================================
 // HIGH-PERFORMANCE CARD VIDEO PLAYER
 // Strictly caps stream resolution to 720p/480p to conserve memory & bandwidth
-// Automatically pauses playback when inactive or when document is hidden
+// Hard playback limit: at most 3 active players across the homepage
+// Aggressive cleanup: pauses, stops HLS, strips src, calls load() to release hardware decoders
+// Poster-first: keeps thumbnail visible until video playback is active and ready
 // =========================================================================
 const CardVideoPlayer = memo(function CardVideoPlayer({
   video,
   isActive,
   isFront,
+  slot,
 }: CardVideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [hasError, setHasError] = useState(false);
 
+  // Only resolve stream source if active
   const source = useMemo<VideoSource>(() => {
+    if (!isActive) return null;
     const renditions = video.videos ?? [];
 
     const preferredMp4 =
@@ -186,83 +210,147 @@ const CardVideoPlayer = memo(function CardVideoPlayer({
     }
 
     return null;
-  }, [video]);
+  }, [isActive, video]);
 
-  useEffect(() => {
+  // Aggressive teardown: halts network streaming, cleans HLS, removes media src, and calls load()
+  const releaseMedia = useCallback(() => {
+    setIsReady(false);
+
+    if (hlsRef.current) {
+      try {
+        hlsRef.current.stopLoad();
+        hlsRef.current.destroy();
+        devDiagnostics.activeHlsCount = Math.max(0, devDiagnostics.activeHlsCount - 1);
+      } catch {}
+      hlsRef.current = null;
+    }
+
     const element = videoRef.current;
-    if (!element || !source || hasError || !isActive) {
-      element?.pause();
+    if (element) {
+      try {
+        element.pause();
+      } catch {}
+
+      try {
+        element.removeAttribute("src");
+        while (element.firstChild) {
+          element.removeChild(element.firstChild);
+        }
+        // Calling load() after removing source instructs browser to release hardware decoders
+        // and abort ongoing chunk loading immediately
+        element.load();
+        devDiagnostics.activeVideoElements = Math.max(0, devDiagnostics.activeVideoElements - 1);
+      } catch {}
+    }
+  }, []);
+
+  // Playback initialization with hysteresis (0ms for front card, 75ms for background slots 1-2)
+  useEffect(() => {
+    if (!isActive || !source || hasError) {
+      releaseMedia();
       return;
     }
 
-    element.muted = true;
-    let hls: Hls | null = null;
+    let isCancelled = false;
+    const startDelay = isFront ? 0 : 75;
 
-    const play = () => {
-      element.play().catch(() => {
-        // Safe catch for autoplay constraints or unmounting
-      });
-    };
+    const timer = setTimeout(() => {
+      if (isCancelled) return;
+      const element = videoRef.current;
+      if (!element) return;
 
-    if (source.type === "hls") {
-      if (Hls.isSupported()) {
-        hls = new Hls({
-          enableWorker: true,
-          maxBufferLength: 4,
-          maxMaxBufferLength: 8,
-          maxBufferSize: 6 * 1024 * 1024,
-          backBufferLength: 0,
-          capLevelToPlayerSize: true,
-        });
+      element.muted = true;
 
-        hls.loadSource(source.url);
-        hls.attachMedia(element);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          const eligible =
-            hls?.levels
-              .map((level, index) => ({ index, height: level.height }))
-              .filter((level) => level.height <= 720) ?? [];
+      const play = () => {
+        if (isCancelled) return;
+        element.play().catch(() => {});
+      };
 
-          if (hls && eligible.length > 0) {
-            const best = eligible.reduce((a, b) => (b.height > a.height ? b : a));
-            hls.autoLevelCapping = best.index;
-            hls.currentLevel = best.index;
-          }
+      if (source.type === "hls") {
+        if (Hls.isSupported()) {
+          const hls = new Hls({
+            enableWorker: true,
+            maxBufferLength: 4,          // short 4s buffer for previews
+            maxMaxBufferLength: 8,       // cap max buffer to 8s
+            maxBufferSize: 4 * 1024 * 1024, // 4 MB maximum buffer size
+            backBufferLength: 0,         // immediately discard backward buffer
+            capLevelToPlayerSize: true,  // limit resolution to player display dimensions
+            autoStartLoad: true,
+            startLevel: -1,
+          });
+          hlsRef.current = hls;
+          devDiagnostics.activeHlsCount++;
+
+          hls.loadSource(source.url);
+          hls.attachMedia(element);
+
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (isCancelled) return;
+            const eligible =
+              hls.levels
+                .map((level, index) => ({ index, height: level.height }))
+                .filter((level) => level.height <= 720) ?? [];
+
+            if (eligible.length > 0) {
+              const best = eligible.reduce((a, b) => (b.height > a.height ? b : a));
+              hls.autoLevelCapping = best.index;
+              hls.currentLevel = best.index;
+            }
+            play();
+          });
+
+          hls.on(Hls.Events.ERROR, (_event, data) => {
+            if (data.fatal) {
+              setHasError(true);
+              releaseMedia();
+            }
+          });
+        } else if (element.canPlayType("application/vnd.apple.mpegurl")) {
+          // Native Safari HLS
+          element.src = source.url;
+          element.load();
           play();
-        });
-        hls.on(Hls.Events.ERROR, (_event, data) => {
-          if (data.fatal) setHasError(true);
-        });
-      } else if (element.canPlayType("application/vnd.apple.mpegurl")) {
-        element.src = source.url;
-        element.load();
-        play();
+        } else {
+          setHasError(true);
+        }
       } else {
-        setHasError(true);
+        // Progressive MP4
+        if (element.src !== source.url) {
+          element.src = source.url;
+          element.load();
+        }
+        play();
       }
-    } else {
-      if (element.src !== source.url) {
-        element.src = source.url;
-        element.load();
-      }
-      play();
-    }
+      devDiagnostics.activeVideoElements++;
+    }, startDelay);
 
     return () => {
-      element.pause();
-      if (hls) hls.destroy();
+      isCancelled = true;
+      clearTimeout(timer);
+      releaseMedia();
     };
-  }, [hasError, isActive, source]);
+  }, [hasError, isActive, isFront, releaseMedia, source]);
 
+  // Tab visibility: pause and suspend background buffer loading when tab is hidden
   useEffect(() => {
-    const element = videoRef.current;
-    if (!element) return;
-
     const onVisibilityChange = () => {
-      if (document.hidden || !isActive) {
-        element.pause();
-      } else {
-        element.play().catch(() => { });
+      const element = videoRef.current;
+      if (!element) return;
+
+      if (document.hidden) {
+        try {
+          element.pause();
+          if (hlsRef.current) {
+            hlsRef.current.stopLoad();
+          }
+        } catch {}
+      } else if (isActive) {
+        if (hlsRef.current) {
+          try {
+            hlsRef.current.startLoad();
+          } catch {}
+        }
+        element.play().catch(() => {});
       }
     };
 
@@ -270,20 +358,27 @@ const CardVideoPlayer = memo(function CardVideoPlayer({
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [isActive]);
 
+  const isInitialPosterBatch = slot < 8;
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
-      {video.thumbnailUrl ? (
+      {/* Poster layer: always rendered and visible until video playback is active and ready */}
+      {video.thumbnailUrl && isInitialPosterBatch ? (
         <img
           src={video.thumbnailUrl}
           alt={video.title}
-          className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${isReady ? "opacity-0" : "opacity-100"
-            }`}
+          fetchPriority={isFront ? "high" : "low"}
           loading={isFront ? "eager" : "lazy"}
+          decoding="async"
+          className={`pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+            isReady && isActive ? "opacity-0" : "opacity-100"
+          }`}
         />
       ) : (
         <div
-          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-radial from-neutral-200 to-neutral-100 text-neutral-600 transition-opacity duration-500 dark:from-neutral-900 dark:to-black dark:text-neutral-500 ${isReady ? "opacity-0" : "opacity-100"
-            }`}
+          className={`pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-radial from-neutral-200 to-neutral-100 text-neutral-600 transition-opacity duration-500 dark:from-neutral-900 dark:to-black dark:text-neutral-500 ${
+            isReady && isActive ? "opacity-0" : "opacity-100"
+          }`}
         >
           <Play className="h-10 w-10 opacity-30 text-neutral-600 dark:text-white/40" />
           <span className="mt-2 font-mono text-[10px] uppercase tracking-widest text-neutral-600 dark:text-neutral-400 opacity-60">
@@ -292,21 +387,23 @@ const CardVideoPlayer = memo(function CardVideoPlayer({
         </div>
       )}
 
-      {source && !hasError && (
+      {/* Video layer: only rendered when active & source is available */}
+      {isActive && source && !hasError && (
         <video
           ref={videoRef}
-          src={source.type === "mp4" ? source.url : undefined}
-          poster={video.thumbnailUrl || undefined}
           muted
           loop
           playsInline
-          autoPlay={isActive}
           preload={isFront ? "auto" : "metadata"}
           onPlaying={() => setIsReady(true)}
           onLoadedData={() => setIsReady(true)}
-          onError={() => setHasError(true)}
-          className={`h-full w-full object-cover transition-opacity duration-500 ${isReady ? "opacity-100" : "opacity-0"
-            }`}
+          onError={() => {
+            setHasError(true);
+            releaseMedia();
+          }}
+          className={`h-full w-full object-cover transition-opacity duration-500 ${
+            isReady ? "opacity-100" : "opacity-0"
+          }`}
         />
       )}
     </div>
@@ -1098,12 +1195,19 @@ export function StackedVideoCards({
                 {/* 2. Large Widescreen Video Surface */}
                 <div className="group relative min-h-0 flex-1 overflow-hidden bg-black">
                   {visible ? (
-                    <CardVideoPlayer video={video} isActive={isPlaying} isFront={isFront} />
-                  ) : video.thumbnailUrl ? (
+                    <CardVideoPlayer
+                      video={video}
+                      isActive={isPlaying}
+                      isFront={isFront}
+                      slot={slot}
+                    />
+                  ) : video.thumbnailUrl && slot < 8 ? (
                     <img
                       src={video.thumbnailUrl}
                       alt={video.title}
                       loading="lazy"
+                      fetchPriority="low"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : null}

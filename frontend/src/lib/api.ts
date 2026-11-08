@@ -503,6 +503,37 @@ export const api = {
         method: "DELETE",
       });
     },
+
+    getThumbnailPresignedUrl: async (
+      videoId: string,
+      body: { fileName: string; contentType: string },
+    ) => {
+      return request<{
+        message: string;
+        data: {
+          videoId: string;
+          uploadUrl: string;
+          publicUrl: string;
+          key: string;
+          bucket: string;
+          token: string;
+          headers: Record<string, string>;
+        };
+      }>(`/videos/${videoId}/thumbnails/presigned-url`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
+
+    finalizeThumbnail: async (videoId: string, thumbnailUrl: string) => {
+      return request<{ message: string; data: any }>(
+        `/videos/${videoId}/thumbnails/finalize`,
+        {
+          method: "POST",
+          body: JSON.stringify({ thumbnailUrl }),
+        },
+      );
+    },
   },
 
   // 7. FEED (/api/v1/feed)

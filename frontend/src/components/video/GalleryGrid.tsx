@@ -156,7 +156,7 @@ export function GalleryGrid({
       className="w-full space-y-8 select-none px-3 py-2 sm:px-5 lg:px-8">
       {/* Responsive Gallery Grid */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {videos.map((video) => {
+        {videos.map((video, index) => {
           const dateText = formatCardDate(video.createdAt);
           const channelName = video.channel?.channelName || "Creator";
           const topResolution = video.videos?.[0]?.resolution || "4K";
@@ -238,6 +238,9 @@ export function GalleryGrid({
                   <img
                     src={video.thumbnailUrl}
                     alt={video.title}
+                    loading={index < 4 ? "eager" : "lazy"}
+                    fetchPriority={index === 0 ? "high" : "low"}
+                    decoding="async"
                     className="w-full h-full object-cover group-hover/media:scale-105 transition-transform duration-500 ease-out"
                     onError={(e) => {
                       e.currentTarget.style.display = "none";

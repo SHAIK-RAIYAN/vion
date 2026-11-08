@@ -17,6 +17,7 @@ import {
   AlertCircle,
   Loader2,
   Play,
+  Pause,
   Tv,
   Clock,
   RotateCcw,
@@ -24,8 +25,8 @@ import {
   Link2,
   Lock,
   FileVideo,
-  Sparkles,
   ArrowRight,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -46,12 +47,41 @@ type UploadStep =
   | "ERROR";
 
 const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB limit
-const MAX_FILE_SIZE = MAX_VIDEO_SIZE_BYTES;
 const ALLOWED_TYPES = [
   "video/mp4",
   "video/webm",
   "video/quicktime",
   "video/x-matroska",
+];
+
+const SUGGESTED_TAGS = [
+  "car",
+  "drift",
+  "jdm",
+  "anime",
+  "cyberpunk",
+  "nature",
+  "city",
+  "sci-fi",
+  "4k",
+  "minimal",
+  "neon",
+  "lofi",
+  "dark",
+  "space",
+];
+
+const WALLPAPER_CATEGORIES = [
+  "Cars",
+  "Anime",
+  "Nature",
+  "City",
+  "Sci-Fi",
+  "Abstract",
+  "Art",
+  "Superhero",
+  "Animals",
+  "Other",
 ];
 
 export interface DetectedVideoMeta {
@@ -131,21 +161,118 @@ function detectVideoMetadata(file: File): Promise<DetectedVideoMeta> {
   });
 }
 
+export function generateClientThumbnail(file: File): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve(null);
+    const video = document.createElement("video");
+    video.preload = "auto";
+    video.muted = true;
+    video.playsInline = true;
+    const url = URL.createObjectURL(file);
+    video.src = url;
+
+    let resolved = false;
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      video.remove();
+    };
+
+    const capture = () => {
+      if (resolved) return;
+      resolved = true;
+      try {
+        const width = video.videoWidth || 640;
+        const height = video.videoHeight || 360;
+        const targetWidth = Math.min(640, width);
+        const targetHeight = Math.max(1, Math.round((height / width) * targetWidth));
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetWidth;
+        canvas.height = targetHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+          canvas.toBlob(
+            (blob) => {
+              cleanup();
+              resolve(blob);
+            },
+            "image/webp",
+            0.82,
+          );
+        } else {
+          cleanup();
+          resolve(null);
+        }
+      } catch {
+        cleanup();
+        resolve(null);
+      }
+    };
+
+    video.onloadeddata = () => {
+      try {
+        video.currentTime = Math.min(0.2, (video.duration || 1) / 3);
+      } catch {
+        capture();
+      }
+    };
+
+    video.onseeked = () => {
+      capture();
+    };
+
+    video.onerror = () => {
+      cleanup();
+      resolve(null);
+    };
+
+    setTimeout(() => {
+      if (!resolved) {
+        capture();
+      }
+    }, 2800);
+  });
+}
+
 export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
   const { user } = useAuth();
 
   const [step, setStep] = useState<UploadStep>("SELECT_FILE");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [clientThumbnailBlob, setClientThumbnailBlob] = useState<Blob | null>(null);
   const [detectedMeta, setDetectedMeta] = useState<DetectedVideoMeta | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [tags, setTags] = useState("");
+  const [category, setCategory] = useState("Cars");
   const [visibility, setVisibility] = useState<UploadVisibility>("PUBLIC");
   const [isDragging, setIsDragging] = useState(false);
+
+  const handleAddTag = (tagToAdd: string) => {
+    const currentTags = tags
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    if (!currentTags.includes(tagToAdd.toLowerCase())) {
+      const updated = currentTags.length > 0 ? `${tags.trim()}, ${tagToAdd}` : tagToAdd;
+      setTags(updated);
+    }
+  };
 
   // Channel Creation State (if user has no channel yet)
   const [channelName, setChannelName] = useState("");
   const [channelHandle, setChannelHandle] = useState("");
   const [isCreatingChannel, setIsCreatingChannel] = useState(false);
+
+  // Local Video Preview
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isPreviewPlaying, setIsPreviewPlaying] = useState<boolean>(true);
+  const previewVideoRef = useRef<HTMLVideoElement>(null);
+
+  // Upload Speed & ETA
+  const [uploadSpeed, setUploadSpeed] = useState<number>(0);
+  const [uploadEta, setUploadEta] = useState<number>(0);
 
   // Upload Progress & Processing Status
   const [uploadPercent, setUploadPercent] = useState(0);
@@ -159,6 +286,38 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
     progress: number | null;
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Manage object URL lifecycle cleanly
+  useEffect(() => {
+    if (!selectedFile) {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        setPreviewUrl(null);
+      }
+      return;
+    }
+
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [selectedFile]);
+
+  const formatSpeed = (bytesPerSec: number) => {
+    if (bytesPerSec <= 0) return "Calculating speed...";
+    const mb = bytesPerSec / (1024 * 1024);
+    return `${mb.toFixed(1)} MB/s`;
+  };
+
+  const formatEta = (seconds: number) => {
+    if (seconds <= 0) return "calculating...";
+    if (seconds < 60) return `${seconds}s left`;
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}m ${s}s left`;
+  };
 
   const xhrRef = useRef<XMLHttpRequest | null>(null);
   const pollTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -261,11 +420,18 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
   const resetForm = () => {
     cleanup();
     setSelectedFile(null);
+    setClientThumbnailBlob(null);
     setDetectedMeta(null);
     setTitle("");
     setDescription("");
+    setTags("");
+    setCategory("Cars");
     setVisibility("PUBLIC");
     setUploadPercent(0);
+    setUploadedBytes(0);
+    setTotalBytes(0);
+    setUploadSpeed(0);
+    setUploadEta(0);
     setUploadId(null);
     setProcessingStatus("UPLOADING");
     setErrorMessage(null);
@@ -339,13 +505,28 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
     } catch {
       // Non-blocking fallback
     }
+
+    try {
+      generateClientThumbnail(file).then((blob) => {
+        if (blob) setClientThumbnailBlob(blob);
+      });
+    } catch {
+      // Non-blocking fallback
+    }
   };
 
   // Start the direct-to-storage upload and finalization flow
   const handleStartUpload = async () => {
     const sanitizedTitle = title.trim().slice(0, 100);
+    const sanitizedTags = tags.trim().slice(0, 500);
+
     if (!selectedFile || !sanitizedTitle) {
       toast.error("Please enter a video title.");
+      return;
+    }
+
+    if (!sanitizedTags) {
+      toast.error("Please add at least one tag (e.g. car, drift, anime) so viewers can find your wallpaper.");
       return;
     }
 
@@ -365,6 +546,8 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
       const session = await api.uploads.create({
         title: sanitizedTitle,
         description: description.trim() || undefined,
+        tags: sanitizedTags,
+        category: category.trim() || undefined,
         visibility,
         fileName: selectedFile.name,
         contentType: selectedFile.type || "video/mp4",
@@ -392,12 +575,28 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
           });
         }
 
+        let lastProgressTime = performance.now();
+        let lastLoadedBytes = 0;
+
         xhr.upload.onprogress = (evt) => {
           if (evt.lengthComputable) {
+            const now = performance.now();
             const pct = Math.round((evt.loaded / evt.total) * 100);
             setUploadPercent(pct);
             setUploadedBytes(evt.loaded);
             setTotalBytes(evt.total);
+
+            const timeDiff = (now - lastProgressTime) / 1000;
+            if (timeDiff >= 0.35) {
+              const bytesDiff = evt.loaded - lastLoadedBytes;
+              const speed = bytesDiff / timeDiff; // bytes/sec
+              setUploadSpeed(speed);
+              const remainingBytes = evt.total - evt.loaded;
+              const eta = speed > 0 ? Math.ceil(remainingBytes / speed) : 0;
+              setUploadEta(eta);
+              lastProgressTime = now;
+              lastLoadedBytes = evt.loaded;
+            }
           }
         };
 
@@ -419,6 +618,35 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
 
         xhr.send(selectedFile);
       });
+
+      // If a WebP thumbnail was captured client-side, upload it to storage
+      if (clientThumbnailBlob) {
+        try {
+          const thumbSession = await api.videos.getThumbnailPresignedUrl(currentUploadId, {
+            fileName: "poster.webp",
+            contentType: "image/webp",
+          });
+          const thumbUploadUrl = thumbSession.data?.uploadUrl;
+          const thumbPublicUrl = thumbSession.data?.publicUrl;
+
+          if (thumbUploadUrl) {
+            const thumbXhr = new XMLHttpRequest();
+            thumbXhr.open("PUT", thumbUploadUrl);
+            thumbXhr.setRequestHeader("Content-Type", "image/webp");
+            thumbXhr.setRequestHeader("Cache-Control", "public, max-age=86400");
+            await new Promise<void>((resolve) => {
+              thumbXhr.onload = () => resolve();
+              thumbXhr.onerror = () => resolve();
+              thumbXhr.send(clientThumbnailBlob);
+            });
+            if (thumbPublicUrl) {
+              await api.videos.finalizeThumbnail(currentUploadId, thumbPublicUrl).catch(() => {});
+            }
+          }
+        } catch {
+          // Non-blocking thumbnail upload
+        }
+      }
 
       // 3. Finalize upload with the backend
       setStep("PROCESSING");
@@ -649,34 +877,96 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
         {/* STEP 3: DETAILS */}
         {step === "DETAILS" && (
           <div className="p-5 sm:p-6 space-y-4 overflow-y-auto max-h-[calc(92vh-100px)] min-w-0">
-            {/* Selected File Card */}
-            <div className="flex items-center justify-between p-3 sm:p-3.5 rounded-2xl bg-neutral-100/80 dark:bg-neutral-900/70 border border-black/8 dark:border-white/10 text-xs min-w-0 w-full overflow-hidden">
-              <div className="flex items-center gap-3 min-w-0 flex-1 overflow-hidden pr-3">
-                <div className="w-9 h-9 rounded-xl bg-[#ff3c00]/10 border border-[#ff3c00]/20 flex items-center justify-center text-[#ff3c00] shrink-0">
-                  <FileVideo className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  <p
-                    className="font-semibold text-neutral-900 dark:text-white truncate block"
-                    title={selectedFile?.name}
-                  >
-                    {selectedFile?.name}
-                  </p>
-                  <p className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400 truncate">
-                    {((selectedFile?.size || 0) / (1024 * 1024)).toFixed(1)} MB
-                    {detectedMeta ? ` • ${detectedMeta.formattedResolution}` : " • Ready to transfer"}
-                  </p>
+            {/* Interactive Local Video Preview Card */}
+            {previewUrl && (
+              <div className="relative rounded-2xl overflow-hidden bg-black border border-black/10 dark:border-white/10 shadow-xl group">
+                <div className="aspect-video w-full relative flex items-center justify-center bg-black/90 overflow-hidden">
+                  <video
+                    ref={previewVideoRef}
+                    src={previewUrl}
+                    loop
+                    muted
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain cursor-pointer"
+                    onClick={() => {
+                      if (!previewVideoRef.current) return;
+                      if (previewVideoRef.current.paused) {
+                        previewVideoRef.current.play();
+                        setIsPreviewPlaying(true);
+                      } else {
+                        previewVideoRef.current.pause();
+                        setIsPreviewPlaying(false);
+                      }
+                    }}
+                  />
+
+                  {/* Play/Pause Overlay Toggle */}
+                  {!isPreviewPlaying && (
+                    <div
+                      onClick={() => {
+                        if (previewVideoRef.current) {
+                          previewVideoRef.current.play();
+                          setIsPreviewPlaying(true);
+                        }
+                      }}
+                      className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-full bg-[#ff3c00] text-white flex items-center justify-center shadow-2xl hover:scale-105 transition-transform">
+                        <Play className="w-5 h-5 fill-current ml-0.5" />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top Badges */}
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-md text-[9px] font-mono font-bold bg-black/80 backdrop-blur-xs text-white border border-white/15">
+                      LOCAL PREVIEW
+                    </span>
+                    {detectedMeta?.resolutionName && (
+                      <span className="px-2 py-0.5 rounded-md text-[9px] font-mono font-bold bg-[#ff3c00] text-white shadow-sm">
+                        {detectedMeta.resolutionName}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Bottom Stats & Actions Toolbar */}
+                  <div className="absolute bottom-2 inset-x-2 flex items-center justify-between text-[11px] text-white font-mono bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                    <div className="flex items-center gap-2 truncate pr-2">
+                      <span className="font-bold text-white">
+                        {((selectedFile?.size || 0) / (1024 * 1024)).toFixed(1)} MB
+                      </span>
+                      <span className="text-white/40">•</span>
+                      <span className="text-neutral-300 truncate">
+                        {detectedMeta?.formattedResolution || "50 MB max"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold transition-colors cursor-pointer"
+                        title="Replace video file (keeps your entered details)"
+                      >
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFile(null);
+                          setStep("SELECT_FILE");
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-[10px] font-semibold transition-colors cursor-pointer"
+                        title="Remove selected video"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setStep("SELECT_FILE")}
-                className="h-8 rounded-full text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
-              >
-                Change
-              </Button>
-            </div>
+            )}
 
             {/* Title Field */}
             <div className="space-y-1.5 min-w-0">
@@ -711,6 +1001,70 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 onChange={(e) => setDescription(e.target.value)}
                 className="w-full rounded-xl border border-black/10 dark:border-white/10 bg-neutral-100/60 dark:bg-neutral-900/60 px-3.5 py-2.5 text-xs text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-[#ff3c00] focus:ring-1 focus:ring-[#ff3c00]/20 resize-none"
               />
+            </div>
+
+            {/* Category Selector */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+                Wallpaper Category
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {WALLPAPER_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategory(cat)}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
+                      category === cat
+                        ? "border-[#ff3c00] bg-[#ff3c00]/10 text-[#ff3c00] font-semibold shadow-[0_0_12px_rgba(255,60,0,0.15)]"
+                        : "border-black/10 dark:border-white/10 bg-neutral-100/60 dark:bg-neutral-900/40 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Tags Field (Required for search & wallpaper discovery) */}
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 flex items-center gap-1.5">
+                  <span>Tags (Required)</span>
+                  <span className="text-[#ff3c00] font-bold">*</span>
+                </label>
+                <span className="text-[10px] text-neutral-400 font-mono">
+                  Comma-separated
+                </span>
+              </div>
+              <Input
+                type="text"
+                placeholder="e.g. car, drift, toyota, neon, 4k"
+                value={tags}
+                onChange={(e) => setTags(e.target.value.slice(0, 300))}
+                className="w-full rounded-xl border-black/10 dark:border-white/10 bg-neutral-100/60 dark:bg-neutral-900/60 text-xs text-neutral-900 dark:text-white focus:border-[#ff3c00] focus:ring-[#ff3c00]/20"
+                required
+              />
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 font-light">
+                Required keywords help viewers find your wallpaper when searching (e.g. searching &ldquo;car&rdquo; finds car wallpapers).
+              </p>
+
+              {/* Clickable Quick Tag Suggestions */}
+              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                <span className="text-[10px] font-medium text-neutral-400 shrink-0 mr-1">
+                  Popular:
+                </span>
+                {SUGGESTED_TAGS.map((stag) => (
+                  <button
+                    key={stag}
+                    type="button"
+                    onClick={() => handleAddTag(stag)}
+                    className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-neutral-100 dark:bg-neutral-900/80 border border-black/8 dark:border-white/10 text-neutral-600 dark:text-neutral-400 hover:text-[#ff3c00] hover:border-[#ff3c00]/30 transition-colors cursor-pointer"
+                  >
+                    +{stag}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Visibility Selector */}
@@ -778,6 +1132,10 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 <p className="text-xs text-red-500 font-medium">
                   Video must be 50 MB or smaller.
                 </p>
+              ) : !tags.trim() && title.trim() ? (
+                <p className="text-xs text-amber-500 font-medium">
+                  Tags are required for search discovery.
+                </p>
               ) : (
                 <div />
               )}
@@ -793,7 +1151,7 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 <Button
                   size="sm"
                   onClick={handleStartUpload}
-                  disabled={!title.trim() || !selectedFile || selectedFile.size > MAX_VIDEO_SIZE_BYTES}
+                  disabled={!title.trim() || !tags.trim() || !selectedFile || selectedFile.size > MAX_VIDEO_SIZE_BYTES}
                   className="rounded-full text-xs font-semibold px-6 h-9 bg-[#ff3c00] hover:bg-[#e03500] text-white shadow-[0_0_20px_rgba(255,60,0,0.3)] transition-all active:scale-95 cursor-pointer gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span>Start Upload</span>
@@ -823,18 +1181,30 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 </span>
               </div>
               <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">
-                Uploading video...
+                Direct binary transfer to storage
               </p>
-              <p className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
-                {((uploadedBytes / (1024 * 1024)).toFixed(1))} MB of{" "}
-                {((totalBytes / (1024 * 1024)).toFixed(1))} MB
-              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+                <span>
+                  {((uploadedBytes / (1024 * 1024)).toFixed(1))} MB of{" "}
+                  {((totalBytes / (1024 * 1024)).toFixed(1))} MB
+                </span>
+                <span>•</span>
+                <span className="text-[#ff3c00] font-semibold">
+                  {formatSpeed(uploadSpeed)}
+                </span>
+                {uploadEta > 0 && (
+                  <>
+                    <span>•</span>
+                    <span>{formatEta(uploadEta)}</span>
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Glowing Progress Track */}
-            <div className="w-full max-w-md mx-auto h-2 rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden relative">
+            <div className="w-full max-w-md mx-auto h-2.5 rounded-full bg-neutral-200 dark:bg-neutral-800/80 overflow-hidden relative border border-black/5 dark:border-white/5">
               <div
-                className="h-full bg-gradient-to-r from-[#ff6b3d] to-[#ff3c00] transition-all duration-150 ease-out shadow-[0_0_12px_rgba(255,60,0,0.5)]"
+                className="h-full bg-gradient-to-r from-[#ff6b3d] to-[#ff3c00] transition-all duration-150 ease-out shadow-[0_0_16px_rgba(255,60,0,0.6)]"
                 style={{ width: `${uploadPercent}%` }}
               />
             </div>
@@ -938,11 +1308,31 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
         {/* STEP 6: COMPLETED */}
         {step === "COMPLETED" && (
           <div className="p-6 sm:p-8 py-8 sm:py-10 space-y-6 text-center min-w-0 overflow-hidden">
+            {/* Drawn SVG Stroke Checkmark */}
             <div className="relative flex items-center justify-center">
-              <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center">
-                <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-500 shadow-[0_0_25px_rgba(16,185,129,0.3)]">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
+              <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.25)]">
+                <svg className="w-12 h-12 text-emerald-500" viewBox="0 0 50 50">
+                  <circle
+                    className="stroke-emerald-500/20 fill-none stroke-[3]"
+                    cx="25"
+                    cy="25"
+                    r="22"
+                  />
+                  <circle
+                    className="stroke-emerald-500 fill-none stroke-[3]"
+                    cx="25"
+                    cy="25"
+                    r="22"
+                    strokeDasharray="138"
+                    strokeDashoffset="0"
+                  />
+                  <path
+                    className="stroke-emerald-500 fill-none stroke-[3.5] stroke-linecap-round stroke-linejoin-round"
+                    d="M15 26l7 7 14-14"
+                    strokeDasharray="30"
+                    strokeDashoffset="0"
+                  />
+                </svg>
               </div>
             </div>
 
@@ -952,7 +1342,7 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 <span>UPLOAD COMPLETE</span>
               </div>
               <h3 className="text-lg font-bold text-neutral-900 dark:text-white">
-                Original Quality Available
+                Original Quality Ready
               </h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-sm mx-auto leading-relaxed font-light">
                 Your video is verified and ready for streaming at its source resolution.
@@ -1029,6 +1419,16 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
               >
                 Dismiss
               </Button>
+              {selectedFile && (
+                <Button
+                  size="sm"
+                  onClick={handleStartUpload}
+                  className="rounded-full text-xs font-semibold px-4 h-8.5 bg-[#ff3c00] hover:bg-[#e03500] text-white shadow-[0_0_15px_rgba(255,60,0,0.25)] gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Retry Upload
+                </Button>
+              )}
               {uploadId && (
                 <Button
                   variant="outline"
@@ -1041,11 +1441,12 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                 </Button>
               )}
               <Button
+                variant="outline"
                 size="sm"
-                onClick={() => setStep("SELECT_FILE")}
-                className="rounded-full text-xs font-semibold px-5 h-8.5 bg-[#ff3c00] hover:bg-[#e03500] text-white shadow-[0_0_15px_rgba(255,60,0,0.25)] cursor-pointer"
+                onClick={() => setStep("DETAILS")}
+                className="rounded-full text-xs font-semibold px-4 h-8.5 border-black/10 dark:border-white/15 cursor-pointer"
               >
-                Select Another File
+                Edit Details
               </Button>
             </div>
           </div>

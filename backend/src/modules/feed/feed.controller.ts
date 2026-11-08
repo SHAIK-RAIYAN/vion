@@ -12,7 +12,11 @@ export const getFeed = asyncHandler(async (req: Request, res: Response) => {
     req.user?.id,
   );
 
-  res.setHeader("Cache-Control", "public, max-age=15, stale-while-revalidate=45");
+  if (feed === "subscriptions" || req.user?.id) {
+    res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
+  } else {
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  }
 
   res.status(200).json({
     success: true,

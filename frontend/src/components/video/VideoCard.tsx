@@ -79,6 +79,8 @@ export function VideoCard({ video }: VideoCardProps) {
           <img
             src={video.thumbnailUrl}
             alt={video.title}
+            loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover group-hover/media:scale-105 transition-transform duration-500 ease-out"
             onError={(e) => {
               e.currentTarget.style.display = "none";
