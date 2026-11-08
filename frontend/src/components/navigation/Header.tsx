@@ -22,7 +22,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { UploadDialog } from "@/components/studio/UploadDialog";
-import { VionLogo } from "./VionLogo";
 import { SiteViewCounter } from "./SiteViewCounter";
 import {
   Search,
@@ -118,18 +117,9 @@ export function Header({
     <>
       <header className="sticky top-0 z-50 w-full h-14 bg-white/85 dark:bg-black/85 backdrop-blur-xl border-b border-black/6 dark:border-white/10 px-4 md:px-7 flex items-center justify-between gap-4 select-none transition-colors">
         {/* =========================================================================
-            LEFT AREA: Custom VION Wordmark
+            LEFT AREA: Empty spacer to preserve layout balance
             ========================================================================= */}
-        <div className="flex items-center shrink-0">
-          <CurtainLink
-            href="/"
-            onClick={handleDiscoverClick}
-            className="group flex items-center cursor-pointer focus:outline-hidden"
-            aria-label="Vion Home"
-          >
-            <VionLogo />
-          </CurtainLink>
-        </div>
+        <div className="flex items-center shrink-0 w-0 md:w-8" />
 
         {/* =========================================================================
             CENTER AREA: Search Bar + Subscriptions + History Navigation

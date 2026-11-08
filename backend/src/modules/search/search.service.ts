@@ -84,6 +84,17 @@ function determineMatchReasons(
     reasons.push(`Category: ${item.category}`);
   }
 
+  // Tags match
+  if (item.tags) {
+    const tagsLower = item.tags.toLowerCase();
+    for (const t of allSearchTokens) {
+      if (tagsLower.includes(t)) {
+        reasons.push(`Tag: #${t}`);
+        break;
+      }
+    }
+  }
+
   // Visual style match
   if (
     item.visualStyle &&
@@ -240,8 +251,13 @@ export async function searchContent(query: string, pagination: Pagination) {
                   OR LOWER(COALESCE(u.environment, '')) = ANY($2::text[]) THEN 25.0
                 ELSE 0.0 END) +
 
-          -- Tier 4: Explicit tags match (+20)
-          (CASE WHEN LOWER(COALESCE(u.tags, '')) LIKE LOWER('%' || $1 || '%') THEN 20.0 ELSE 0.0 END) +
+          -- Tier 4: Explicit tags match (+30 for full query containment, +20 for token/synonym match)
+          (CASE WHEN LOWER(COALESCE(u.tags, '')) LIKE LOWER('%' || $1 || '%') THEN 30.0
+                WHEN EXISTS (
+                  SELECT 1 FROM unnest($2::text[]) AS t
+                  WHERE LOWER(COALESCE(u.tags, '')) LIKE '%' || t || '%'
+                ) THEN 20.0
+                ELSE 0.0 END) +
 
           -- Tier 5: Weighted Full-Text Search rank (up to +25)
           (CASE WHEN $3 <> '' THEN ts_rank_cd('{0.1, 0.2, 0.4, 1.0}', (
@@ -272,6 +288,10 @@ export async function searchContent(query: string, pagination: Pagination) {
           ) @@ to_tsquery('english', $3))
           OR similarity(u.title, $1) >= 0.25
           OR LOWER(COALESCE(u.tags, '')) LIKE LOWER('%' || $1 || '%')
+          OR EXISTS (
+            SELECT 1 FROM unnest($2::text[]) AS t
+            WHERE LOWER(COALESCE(u.tags, '')) LIKE '%' || t || '%'
+          )
           OR LOWER(COALESCE(u.category, '')) = ANY($2::text[])
           OR LOWER(COALESCE(u.mood, '')) = ANY($2::text[])
           OR LOWER(COALESCE(u."visualStyle", '')) = ANY($2::text[])

@@ -16,7 +16,21 @@ export const SYNONYM_GROUPS: Record<string, string[]> = {
   green: ["green", "emerald", "grass", "nature", "foliage"],
   ocean: ["ocean", "sea", "waves", "water", "marine", "kanagawa", "pond", "fish"],
   city: ["city", "urban", "metropolis", "cyberpunk", "lofi", "street", "skyline"],
-  car: ["car", "cars", "vehicle", "drift", "drifting", "automotive", "tunnel"],
+  car: [
+    "car",
+    "cars",
+    "vehicle",
+    "vehicles",
+    "automobile",
+    "automotive",
+    "drift",
+    "drifting",
+    "jdm",
+    "supercar",
+    "racing",
+    "speed",
+    "tunnel",
+  ],
   space: ["space", "cosmic", "galaxy", "universe", "stars", "starry", "black hole", "astronomy"],
   nature: ["nature", "landscape", "mountains", "forest", "grass", "trees", "lake", "meadow", "cottage"],
   dark: ["dark", "moody", "gothic", "shadow", "monochrome", "black"],
@@ -27,6 +41,13 @@ export const SYNONYM_GROUPS: Record<string, string[]> = {
 
 // Common misspellings and abbreviations mapped to canonical search tokens
 export const TYPO_MAP: Record<string, string> = {
+  caar: "car",
+  cra: "car",
+  cars: "car",
+  vehical: "vehicle",
+  drfit: "drift",
+  drifitng: "drifting",
+  autmotive: "automotive",
   japnese: "japanese",
   japaneese: "japanese",
   nigth: "night",
@@ -117,9 +138,12 @@ export function expandSynonyms(tokens: string[]): string[] {
   return Array.from(expansions);
 }
 
+// Common generic query filler words in wallpaper search that shouldn't disqualify matches
+const WALLPAPER_STOP_WORDS = new Set(["wallpaper", "wallpapers", "video", "videos", "live", "background", "backgrounds"]);
+
 /**
  * Formats a clean PostgreSQL tsquery string from token list.
- * Supports prefix matching (`token:*`) and OR matching for synonyms.
+ * Supports prefix matching (`token:*`), multi-word AND ranking, and synonym OR matching.
  */
 export function buildTsQueryString(primaryTokens: string[], synonymTokens: string[] = []): string {
   const cleanTokens = primaryTokens
@@ -128,18 +152,32 @@ export function buildTsQueryString(primaryTokens: string[], synonymTokens: strin
 
   if (cleanTokens.length === 0) return "";
 
-  // Primary terms are AND-connected with prefix matching
-  const primaryClause = cleanTokens.map((t) => `${t}:*`).join(" & ");
+  // Meaningful tokens excluding generic stopwords if other specific terms exist
+  const meaningfulTokens = cleanTokens.filter((t) => !WALLPAPER_STOP_WORDS.has(t.toLowerCase()));
+  const effectiveTokens = meaningfulTokens.length > 0 ? meaningfulTokens : cleanTokens;
+
+  // Primary terms: AND-connected with prefix matching
+  const andClause = effectiveTokens.map((t) => `${t}:*`).join(" & ");
+
+  // Broad terms: OR-connected with prefix matching (so multi-word queries like "fast car" still find "car" wallpapers)
+  const orClause = effectiveTokens.map((t) => `${t}:*`).join(" | ");
 
   const cleanSynonyms = synonymTokens
     .map((t) => t.replace(/[^a-zA-Z0-9_-]/g, ""))
-    .filter((t) => t.length > 0 && !cleanTokens.includes(t))
-    .slice(0, 4);
+    .filter((t) => t.length > 0 && !effectiveTokens.includes(t))
+    .slice(0, 5);
+
+  const parts: string[] = [];
+  if (effectiveTokens.length > 1) {
+    parts.push(`(${andClause})`, `(${orClause})`);
+  } else {
+    parts.push(`(${andClause})`);
+  }
 
   if (cleanSynonyms.length > 0) {
     const synClause = cleanSynonyms.map((t) => `${t}:*`).join(" | ");
-    return `(${primaryClause}) | (${synClause})`;
+    parts.push(`(${synClause})`);
   }
 
-  return primaryClause;
+  return parts.join(" | ");
 }

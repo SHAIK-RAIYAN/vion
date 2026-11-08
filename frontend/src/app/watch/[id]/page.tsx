@@ -24,12 +24,17 @@ export async function generateMetadata({
       const video = payload?.data;
       if (video) {
         const isRestricted =
-          video.visibility === "PRIVATE" || video.visibility === "UNLISTED";
+          video.visibility === "PRIVATE" ||
+          video.visibility === "UNLISTED" ||
+          (video.processingStatus && video.processingStatus !== "COMPLETED");
         const title = video.title || "Video Wallpaper";
         const description =
           video.description?.trim() ||
           `Watch and download "${title}" live video wallpaper on Vion.`;
-        const previewImage = video.thumbnailUrl || "/og-vion.png";
+        const rawImage = video.thumbnailUrl || "/og-vion.png";
+        const previewImage = rawImage.startsWith("http")
+          ? rawImage
+          : `https://vion.raiyan.app${rawImage.startsWith("/") ? "" : "/"}${rawImage}`;
 
         return {
           title,
@@ -48,6 +53,8 @@ export async function generateMetadata({
             images: [
               {
                 url: previewImage,
+                width: 1200,
+                height: 630,
                 alt: title,
               },
             ],
