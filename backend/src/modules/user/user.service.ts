@@ -25,7 +25,7 @@ async function updateUser(input: UpdateUserType, id: string) {
       "createdAt",
       "updatedAt",
     )
-    .update(dataToUpdate);
+    .updateFirst(dataToUpdate);
 
   if (!updatedUser) {
     throw new Error("User not found");
@@ -35,7 +35,7 @@ async function updateUser(input: UpdateUserType, id: string) {
 }
 
 async function deleteUser(id: string) {
-  const user = await User.where({ id }).delete();
+  const user = await User.where({ id }).deleteFirst();
   return user;
 }
 
@@ -56,7 +56,7 @@ async function changePassword(
 
   const hashedNewPass = await bcrypt.hash(newPassword, SALT_ROUNDS);
 
-  await User.where({ id }).update({ password: hashedNewPass });
+  await User.where({ id }).updateFirst({ password: hashedNewPass });
 }
 
 export { updateUser, deleteUser, changePassword };

@@ -26,7 +26,7 @@ export async function recordProgress(
   }
 
   // Authorization gate: Private videos cannot have watch history recorded by unauthorized users
-  if (upload.visibility === "PRIVATE" && upload.channel.userId !== userId) {
+  if (upload.visibility === "PRIVATE" && upload.channel?.userId !== userId) {
     throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
   }
 
@@ -44,9 +44,9 @@ export async function recordProgress(
         ? existing.progressTimeStamp
         : progress;
 
-    const updated = await WatchHistory.where({ id: existing.id }).update({
+    const updated = await WatchHistory.where({ id: existing.id }).updateFirst({
       progressTimeStamp: newProgress,
-      watchedAt: Temporal.Now.instant(),
+      watchedAt: new Date(),
     });
     return updated;
   }
@@ -56,7 +56,7 @@ export async function recordProgress(
       userId,
       uploadId: targetId,
       progressTimeStamp: progress,
-      watchedAt: Temporal.Now.instant(),
+      watchedAt: new Date(),
     });
     return created;
   } catch (err: any) {
@@ -70,9 +70,9 @@ export async function recordProgress(
         progress < raceRecord.progressTimeStamp && progress > 5
           ? raceRecord.progressTimeStamp
           : progress;
-      const updated = await WatchHistory.where({ id: raceRecord.id }).update({
+      const updated = await WatchHistory.where({ id: raceRecord.id }).updateFirst({
         progressTimeStamp: newProgress,
-        watchedAt: Temporal.Now.instant(),
+        watchedAt: new Date(),
       });
       return updated;
     }
@@ -88,7 +88,7 @@ export async function getVideoProgress(userId: string, videoId: string) {
     throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
   }
 
-  if (upload.visibility === "PRIVATE" && upload.channel.userId !== userId) {
+  if (upload.visibility === "PRIVATE" && upload.channel?.userId !== userId) {
     throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
   }
 
@@ -149,12 +149,12 @@ export async function removeFromWatchHistory(
     return { message: "Item removed from watch history successfully", success: true };
   }
 
-  await WatchHistory.where({ id: existing.id }).delete();
+  await WatchHistory.where({ id: existing.id }).deleteFirst();
 
   return { message: "Item removed from watch history successfully", success: true };
 }
 
 export async function clearWatchHistory(userId: string) {
-  await WatchHistory.where({ userId }).delete();
+  await WatchHistory.where({ userId }).deleteAndCount();
   return { message: "Watch history cleared successfully", success: true };
 }

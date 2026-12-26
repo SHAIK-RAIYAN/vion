@@ -37,7 +37,7 @@ router.post(
     const upload = await Upload.where({ id: uploadId }).first();
     if (!upload) throw new AppError("Upload not found", 404);
 
-    const updated = await Upload.where({ id: uploadId }).update({
+    const updated = await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "TRANSCODING",
     });
 
@@ -56,7 +56,7 @@ router.post(
     const upload = await Upload.where({ id: uploadId }).first();
     if (!upload) throw new AppError("Upload not found", 404);
 
-    const updated = await Upload.where({ id: uploadId }).update({
+    const updated = await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "PENDING",
     });
 
@@ -75,7 +75,7 @@ router.post(
     const upload = await Upload.where({ id: uploadId }).first();
     if (!upload) throw new AppError("Upload not found", 404);
 
-    const updated = await Upload.where({ id: uploadId }).update({
+    const updated = await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "FAILED",
     });
 
@@ -108,7 +108,7 @@ router.post(
       }
     }
 
-    const updated = await Upload.where({ id: uploadId }).update({
+    const updated = await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "COMPLETED",
       ...(hlsManifestUrl ? { hlsManifestUrl: String(hlsManifestUrl) } : {}),
     });
@@ -128,7 +128,7 @@ router.post(
     const upload = await Upload.where({ id: uploadId }).first();
     if (!upload) throw new AppError("Upload not found", 404);
 
-    const updated = await Upload.where({ id: uploadId }).update({
+    const updated = await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "FAILED",
     });
 

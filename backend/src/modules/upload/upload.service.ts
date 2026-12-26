@@ -171,7 +171,7 @@ export async function createPresignedUrl(input: PresignedUrlInput, userId: strin
       throw new AppError("Upload record not found.", 404, "UPLOAD_NOT_FOUND");
     }
 
-    if (existing.channel.userId !== userId) {
+    if (existing.channel?.userId !== userId) {
       throw new AppError("You do not own this upload session.", 403, "FORBIDDEN");
     }
 
@@ -273,7 +273,7 @@ export async function getUploadById(uploadId: string, currentUserId?: string) {
   }
 
   // Non-completed uploads or private videos are restricted to the channel owner
-  const isOwner = currentUserId && upload.channel.userId === currentUserId;
+  const isOwner = currentUserId && upload.channel?.userId === currentUserId;
   if (!isOwner && (upload.visibility === "PRIVATE" || upload.processingStatus !== "COMPLETED")) {
     throw new AppError("This video upload is private or currently processing.", 403, "FORBIDDEN");
   }
@@ -294,7 +294,7 @@ export async function getUploadStatus(uploadId: string, userId: string) {
     throw new AppError("Upload not found.", 404, "UPLOAD_NOT_FOUND");
   }
 
-  if (upload.channel.userId !== userId) {
+  if (upload.channel?.userId !== userId) {
     throw new AppError("Unauthorized access to upload status.", 403, "FORBIDDEN");
   }
 
@@ -350,11 +350,11 @@ export async function updateUpload(
     throw new AppError("Upload not found.", 404, "UPLOAD_NOT_FOUND");
   }
 
-  if (upload.channel.userId !== userId) {
+  if (upload.channel?.userId !== userId) {
     throw new AppError("You do not have permission to update this upload.", 403, "FORBIDDEN");
   }
 
-  const updated = await Upload.where({ id: uploadId }).update({
+  const updated = await Upload.where({ id: uploadId }).updateFirst({
     ...(data.title ? { title: data.title } : {}),
     ...(data.description !== undefined ? { description: data.description || null } : {}),
     ...(data.thumbnailUrl !== undefined ? { thumbnailUrl: data.thumbnailUrl || null } : {}),
@@ -395,7 +395,7 @@ export async function finalizeUpload(
     throw new AppError("Upload not found.", 404, "UPLOAD_NOT_FOUND");
   }
 
-  if (upload.channel.userId !== userId) {
+  if (upload.channel?.userId !== userId) {
     throw new AppError("Unauthorized access to finalize this upload.", 403, "FORBIDDEN");
   }
 
@@ -421,7 +421,7 @@ export async function finalizeUpload(
   }
 
   // Enforce server-controlled storage path prefix
-  const expectedFolder = `raw/${upload.channel.id}/${uploadId}`;
+  const expectedFolder = `raw/${upload.channel!.id}/${uploadId}`;
   if (data.storageKey && !data.storageKey.startsWith(expectedFolder)) {
     throw new AppError(
       "Supplied storage key does not match this upload session.",
@@ -461,7 +461,7 @@ export async function finalizeUpload(
   const rawSizeBytes = (mediaFile as any).metadata?.size ?? (mediaFile as any).size ?? 0;
   if (rawSizeBytes <= 0) {
     await storageService.deleteFiles(STORAGE_RAW_BUCKET, [verifiedStorageKey]);
-    await Upload.where({ id: uploadId }).update({ processingStatus: "FAILED" });
+    await Upload.where({ id: uploadId }).updateFirst({ processingStatus: "FAILED" });
     throw new AppError(
       "Uploaded video file is empty or corrupted. Please re-upload.",
       400,
@@ -471,7 +471,7 @@ export async function finalizeUpload(
   if (rawSizeBytes > MAX_VIDEO_SIZE_BYTES) {
     // Enforce maximum size: clean up oversized object and mark failed
     await storageService.deleteFiles(STORAGE_RAW_BUCKET, [verifiedStorageKey]);
-    await Upload.where({ id: uploadId }).update({ processingStatus: "FAILED" });
+    await Upload.where({ id: uploadId }).updateFirst({ processingStatus: "FAILED" });
     throw new AppError(
       "Video must be 50 MB or smaller.",
       413,
@@ -503,7 +503,7 @@ export async function finalizeUpload(
         url: verifiedStorageKey,
       });
     } else {
-      await Video.where({ id: existingVideo.id }).update({
+      await Video.where({ id: existingVideo.id }).updateFirst({
         resolution: resolutionLabel,
         url: verifiedStorageKey,
       });
@@ -513,7 +513,7 @@ export async function finalizeUpload(
   }
 
   // Mark upload COMPLETED directly — original video is verified and ready for streaming
-  await Upload.where({ id: uploadId }).update({
+  await Upload.where({ id: uploadId }).updateFirst({
     processingStatus: "COMPLETED",
   });
   upload.processingStatus = "COMPLETED";
@@ -554,7 +554,7 @@ export async function addVideoResolution(
     throw new AppError("Video not found.", 404);
   }
 
-  if (upload.channel.userId !== userId) {
+  if (upload.channel?.userId !== userId) {
     throw new AppError("You do not have permission to modify this video.", 403);
   }
 

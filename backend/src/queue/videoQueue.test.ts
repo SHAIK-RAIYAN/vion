@@ -101,7 +101,7 @@ describe("Background Video Processing Queue & Worker", () => {
       const originalWhere = db.orm.public.Upload.where;
       (db.orm.public.Upload as any).where = () => ({
         first: async () => completedUpload,
-        update: async () => completedUpload,
+        updateFirst: async () => completedUpload,
       });
 
       const mockJob: any = {
@@ -161,7 +161,7 @@ describe("Background Video Processing Queue & Worker", () => {
           channelId: "chan_1",
           processingStatus: "UPLOADING",
         }),
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           if (data.processingStatus) {
             recordedStatus = data.processingStatus;
           }

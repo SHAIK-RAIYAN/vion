@@ -403,7 +403,7 @@ export async function makeThumbnails(
     // 7. Update Upload record in Neon DB
     if (updateDatabase) {
       try {
-        await db.orm.public.Upload.where({ id: uploadId }).update({
+        await db.orm.public.Upload.where({ id: uploadId }).updateFirst({
           thumbnailUrl: defaultThumbnailUrl,
         });
       } catch (dbErr: any) {

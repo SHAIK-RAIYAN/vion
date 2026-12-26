@@ -58,7 +58,7 @@ export async function reconcileUploadQueue(): Promise<number> {
       // If previous container was terminated mid-transcoding, revert status to UPLOADING
       // so the user/UI knows it is queued and not currently active
       if (upload.processingStatus === "TRANSCODING") {
-        await Upload.where({ id: upload.id }).update({
+        await Upload.where({ id: upload.id }).updateFirst({
           processingStatus: "UPLOADING",
         });
         upload.processingStatus = "UPLOADING";
@@ -80,14 +80,14 @@ export async function reconcileUploadQueue(): Promise<number> {
       }
 
       // Verify that raw source video exists in Supabase Storage before queueing
-      const folder = `raw/${upload.channel.id}/${upload.id}`;
+      const folder = `raw/${upload.channel!.id}/${upload.id}`;
       if (isStorageConfigured()) {
         try {
           const files = await storageService.listFiles(STORAGE_RAW_BUCKET, folder);
           const rawFile = files && files.length > 0 ? files[0] : null;
           if (!rawFile) {
             console.warn(`[Queue Reconciliation] Upload ${upload.id} has no source file in '${folder}'. Marking FAILED.`);
-            await Upload.where({ id: upload.id }).update({
+            await Upload.where({ id: upload.id }).updateFirst({
               processingStatus: "FAILED",
             });
             continue;
@@ -98,7 +98,7 @@ export async function reconcileUploadQueue(): Promise<number> {
           // Enqueue with deterministic idempotent job ID: transcode-${uploadId}
           await enqueueTranscodeJob({
             uploadId: upload.id,
-            channelId: upload.channel.id,
+            channelId: upload.channel!.id,
             rawVideoKey,
             title: upload.title,
           });

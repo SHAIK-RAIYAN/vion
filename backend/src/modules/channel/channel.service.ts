@@ -88,7 +88,7 @@ export async function updateChannel(input: UpdateChannelInput, userId: string) {
     }
   }
 
-  const updatedChannel = await Channel.where({ id: existingChannel.id }).update({
+  const updatedChannel = await Channel.where({ id: existingChannel.id }).updateFirst({
     ...(data.channelName ? { channelName: data.channelName } : {}),
     ...(data.handle ? { handle: data.handle } : {}),
     ...(data.bannerUrl !== undefined ? { bannerUrl: data.bannerUrl || null } : {}),
@@ -105,7 +105,7 @@ export async function deleteChannel(userId: string) {
     throw new AppError("Channel not found for this user.", 404);
   }
 
-  await Channel.where({ id: existingChannel.id }).delete();
+  await Channel.where({ id: existingChannel.id }).deleteFirst();
   return { message: "Channel deleted successfully" };
 }
 

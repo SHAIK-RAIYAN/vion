@@ -85,7 +85,7 @@ router.patch(
   "/users/:userId",
   asyncHandler(async (req: Request, res: Response) => {
     const userId = String(req.params.userId);
-    const updated = await User.where({ id: userId }).update(req.body);
+    const updated = await User.where({ id: userId }).updateFirst(req.body);
     res.status(200).json({
       success: true,
       message: "User updated successfully",
@@ -98,7 +98,7 @@ router.delete(
   "/users/:userId",
   asyncHandler(async (req: Request, res: Response) => {
     const userId = String(req.params.userId);
-    await User.where({ id: userId }).delete();
+    await User.where({ id: userId }).deleteFirst();
     res.status(200).json({
       success: true,
       message: "User deleted successfully",
@@ -147,7 +147,7 @@ router.patch(
   "/videos/:videoId",
   asyncHandler(async (req: Request, res: Response) => {
     const videoId = String(req.params.videoId);
-    const updated = await Upload.where({ id: videoId }).update(req.body);
+    const updated = await Upload.where({ id: videoId }).updateFirst(req.body);
     res.status(200).json({
       success: true,
       message: "Video updated successfully",
@@ -160,7 +160,7 @@ router.delete(
   "/videos/:videoId",
   asyncHandler(async (req: Request, res: Response) => {
     const videoId = String(req.params.videoId);
-    await Upload.where({ id: videoId }).update({ isDeleted: true });
+    await Upload.where({ id: videoId }).updateFirst({ isDeleted: true });
     res.status(200).json({
       success: true,
       message: "Video removed from platform",

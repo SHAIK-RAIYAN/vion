@@ -23,7 +23,7 @@ export async function setInteraction(
   }
 
   // Authorization gate: Private videos cannot be interacted with by unauthorized users
-  if (upload.visibility === "PRIVATE" && upload.channel.userId !== userId) {
+  if (upload.visibility === "PRIVATE" && upload.channel?.userId !== userId) {
     throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
   }
 
@@ -34,7 +34,7 @@ export async function setInteraction(
       // Idempotent: repeated PUT preserves the desired reaction
       return { interaction: existing, status: "EXISTING" };
     } else {
-      const updated = await Interaction.where({ id: existing.id }).update({
+      const updated = await Interaction.where({ id: existing.id }).updateFirst({
         interactionType: data.type,
       });
       return { interaction: updated, status: "UPDATED" };
@@ -53,7 +53,7 @@ export async function setInteraction(
     const raceRecord = await Interaction.where({ uploadId, userId }).first();
     if (raceRecord) {
       if (raceRecord.interactionType !== data.type) {
-        const updated = await Interaction.where({ id: raceRecord.id }).update({
+        const updated = await Interaction.where({ id: raceRecord.id }).updateFirst({
           interactionType: data.type,
         });
         return { interaction: updated, status: "UPDATED" };
@@ -72,7 +72,7 @@ export async function removeInteraction(uploadId: string, userId: string) {
     throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
   }
 
-  if (upload.visibility === "PRIVATE" && upload.channel.userId !== userId) {
+  if (upload.visibility === "PRIVATE" && upload.channel?.userId !== userId) {
     throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
   }
 
@@ -82,7 +82,7 @@ export async function removeInteraction(uploadId: string, userId: string) {
     return { message: "Interaction already removed", success: true };
   }
 
-  await Interaction.where({ id: existing.id }).delete();
+  await Interaction.where({ id: existing.id }).deleteFirst();
   return { message: "Interaction removed successfully", success: true };
 }
 
@@ -98,7 +98,7 @@ export async function getInteractionCounts(
   }
 
   if (upload.visibility === "PRIVATE") {
-    if (!currentUserId || upload.channel.userId !== currentUserId) {
+    if (!currentUserId || upload.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }

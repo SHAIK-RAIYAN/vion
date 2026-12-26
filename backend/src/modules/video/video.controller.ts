@@ -291,7 +291,7 @@ const getThumbnails = asyncHandler(async (req: Request, res: Response) => {
   }
 
   const video = await videoService.getVideoById(targetId, req.user?.id);
-  const stored = await mediaService.listStoredThumbnails(video.channel.id, targetId);
+  const stored = await mediaService.listStoredThumbnails(video.channel!.id, targetId);
 
   const thumbnails = stored.thumbnails.map((t) => ({
     id: t.name,

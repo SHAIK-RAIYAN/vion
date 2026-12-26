@@ -49,7 +49,7 @@ export async function unsubscribe(channelId: string, subscriberId: string) {
     return { success: true, unsubscribed: false };
   }
 
-  await Subscription.where({ id: existing.id }).delete();
+  await Subscription.where({ id: existing.id }).deleteFirst();
   return { success: true, unsubscribed: true };
 }
 
@@ -68,7 +68,7 @@ export async function toggleSubscription(
 
   const existing = await Subscription.where({ channelId, subscriberId }).first();
   if (existing) {
-    await Subscription.where({ id: existing.id }).delete();
+    await Subscription.where({ id: existing.id }).deleteFirst();
     return { isSubscribed: false };
   } else {
     await Subscription.create({

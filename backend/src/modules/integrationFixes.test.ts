@@ -89,7 +89,7 @@ describe("Vion Integration Fixes Verification", () => {
       let deleted = false;
       (db.orm.public.Interaction as any).where = () => ({
         first: async () => ({ id: "inter_123", interactionType: "LIKE" }),
-        delete: async () => {
+        deleteFirst: async () => {
           deleted = true;
           return { count: 1 };
         },
@@ -232,7 +232,7 @@ describe("Vion Integration Fixes Verification", () => {
           uploadId: testVideoId,
           progressTimeStamp: savedProgress,
         }),
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           savedProgress = data.progressTimeStamp;
           return { id: "wh_1", ...data };
         },

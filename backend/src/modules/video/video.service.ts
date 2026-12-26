@@ -81,7 +81,7 @@ export async function publishVideo(input: PublishVideoInput, userId: string) {
     );
   }
 
-  const published = await Upload.where({ id: data.uploadId }).update({
+  const published = await Upload.where({ id: data.uploadId }).updateFirst({
     ...(data.title ? { title: data.title } : {}),
     ...(data.description !== undefined ? { description: data.description || null } : {}),
     ...(data.thumbnailUrl !== undefined ? { thumbnailUrl: data.thumbnailUrl || null } : {}),
@@ -112,7 +112,7 @@ export async function getVideoById(
 
   // Authorization gate for private videos: only the channel owner can access
   if (video.visibility === "PRIVATE") {
-    if (!currentUserId || video.channel.userId !== currentUserId) {
+    if (!currentUserId || video.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }
@@ -123,7 +123,7 @@ export async function getVideoById(
     if (shouldIncrementView(options.clientIdentifier, videoId)) {
       updatedViewCount = video.viewCount + 1;
       try {
-        await Upload.where({ id: videoId }).update({ viewCount: updatedViewCount });
+        await Upload.where({ id: videoId }).updateFirst({ viewCount: updatedViewCount });
       } catch (err: any) {
         console.warn(`[Video Service] View count update notice for ${videoId}: ${err.message}`);
       }
@@ -184,11 +184,11 @@ export async function updateVideo(
     throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
   }
 
-  if (video.channel.userId !== userId) {
+  if (video.channel?.userId !== userId) {
     throw new AppError("You do not have permission to update this video.", 403, "FORBIDDEN");
   }
 
-  const updated = await Upload.where({ id: videoId }).update({
+  const updated = await Upload.where({ id: videoId }).updateFirst({
     ...(data.title ? { title: data.title } : {}),
     ...(data.description !== undefined ? { description: data.description || null } : {}),
     ...(data.thumbnailUrl !== undefined ? { thumbnailUrl: data.thumbnailUrl || null } : {}),
@@ -213,7 +213,7 @@ export async function deleteVideo(videoId: string, userId: string, userEmail?: s
     throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
   }
 
-  const isOwner = video.channel.userId === userId;
+  const isOwner = video.channel?.userId === userId;
   const isAdmin = Boolean(userEmail && ADMIN_EMAILS.includes(userEmail.toLowerCase()));
 
   if (!isOwner && !isAdmin) {
@@ -221,14 +221,14 @@ export async function deleteVideo(videoId: string, userId: string, userEmail?: s
   }
 
   // Step 1: Immediately hide the video from public queries/feeds
-  await Upload.where({ id: videoId }).update({
+  await Upload.where({ id: videoId }).updateFirst({
     isDeleted: true,
     visibility: "PRIVATE",
   });
 
   // Step 2: Remove all storage objects (raw ingests, HLS manifests & segments, MP4 renditions, thumbnails)
   const renditionUrls = (video.videos || []).map((v) => v.url).filter(Boolean);
-  await storageService.deleteAllVideoAssets(video.channel.id, videoId, {
+  await storageService.deleteAllVideoAssets(video.channel!.id, videoId, {
     renditionUrls,
     thumbnailUrl: video.thumbnailUrl,
   });
@@ -256,11 +256,11 @@ export async function deleteVideo(videoId: string, userId: string, userEmail?: s
     // If direct pgPool transaction is unavailable (e.g. mock unit test environment), fallback to ORM queries
     if (!txSucceeded) {
       try {
-        await Comment.where({ uploadId: videoId }).delete().catch(() => {});
-        await Interaction.where({ uploadId: videoId }).delete().catch(() => {});
-        await WatchHistory.where({ uploadId: videoId }).delete().catch(() => {});
-        await Video.where({ uploadId: videoId }).delete().catch(() => {});
-        await Upload.where({ id: videoId }).delete();
+        await Comment.where({ uploadId: videoId }).deleteAndCount().catch(() => {});
+        await Interaction.where({ uploadId: videoId }).deleteAndCount().catch(() => {});
+        await WatchHistory.where({ uploadId: videoId }).deleteAndCount().catch(() => {});
+        await Video.where({ uploadId: videoId }).deleteAndCount().catch(() => {});
+        await Upload.where({ id: videoId }).deleteFirst();
       } catch (ormErr: any) {
         throw new AppError(
           `Failed to complete database deletion: ${ormErr.message}`,
@@ -292,7 +292,7 @@ export async function getPlayback(videoId: string, currentUserId?: string) {
 
   // Server-side authorization check for private playback
   if (video.visibility === "PRIVATE") {
-    if (!currentUserId || video.channel.userId !== currentUserId) {
+    if (!currentUserId || video.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }
@@ -362,7 +362,7 @@ export async function getManifest(videoId: string, currentUserId?: string) {
 
   // Authorization gate for private video manifests
   if (video.visibility === "PRIVATE") {
-    if (!currentUserId || video.channel.userId !== currentUserId) {
+    if (!currentUserId || video.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }
@@ -409,7 +409,7 @@ export async function getThumbnailPresignedUrl(
     throw new AppError("Video not found.", 404);
   }
 
-  if (video.channel.userId !== userId) {
+  if (video.channel?.userId !== userId) {
     throw new AppError("Unauthorized.", 403);
   }
 
@@ -421,7 +421,7 @@ export async function getThumbnailPresignedUrl(
     );
   }
 
-  const key = storageService.generateThumbnailKey(video.channel.id, videoId, input.fileName);
+  const key = storageService.generateThumbnailKey(video.channel!.id, videoId, input.fileName);
   const signed = await storageService.createSignedUploadUrl(STORAGE_THUMBNAILS_BUCKET, key);
   const publicUrl = storageService.getPublicUrl(STORAGE_THUMBNAILS_BUCKET, key);
 
@@ -453,11 +453,11 @@ export async function finalizeThumbnail(
     throw new AppError("Video not found.", 404);
   }
 
-  if (video.channel.userId !== userId) {
+  if (video.channel?.userId !== userId) {
     throw new AppError("Unauthorized.", 403);
   }
 
-  const updated = await Upload.where({ id: videoId }).update({ thumbnailUrl });
+  const updated = await Upload.where({ id: videoId }).updateFirst({ thumbnailUrl });
   return updated;
 }
 
@@ -493,7 +493,7 @@ export async function getVideoDownload(
 
   // Server-side authorization check for private video downloads
   if (video.visibility === "PRIVATE") {
-    if (!currentUserId || video.channel.userId !== currentUserId) {
+    if (!currentUserId || video.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }

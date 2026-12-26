@@ -86,7 +86,7 @@ export async function processTranscodeJob(job: Job<TranscodeJobData>): Promise<{
     }
 
     // Transition state to TRANSCODING in database
-    await Upload.where({ id: uploadId }).update({
+    await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "TRANSCODING",
     });
 
@@ -174,7 +174,7 @@ export async function processTranscodeJob(job: Job<TranscodeJobData>): Promise<{
     if (attemptNum >= maxAttempts) {
       console.error(`${logPrefix} Max attempts reached. Marking upload as FAILED in database.`);
       try {
-        await Upload.where({ id: uploadId }).update({
+        await Upload.where({ id: uploadId }).updateFirst({
           processingStatus: "FAILED",
         });
       } catch (dbErr: any) {
@@ -238,7 +238,7 @@ export function createTranscodingWorker(): Worker<TranscodeJobData> {
     // If max attempts reached, guarantee FAILED state is persisted in DB
     if (!willRetry && job?.data?.uploadId) {
       try {
-        await Upload.where({ id: job.data.uploadId }).update({
+        await Upload.where({ id: job.data.uploadId }).updateFirst({
           processingStatus: "FAILED",
         });
         console.info(`[Upload: ${job.data.uploadId}] Persisted terminal FAILED state in database.`);

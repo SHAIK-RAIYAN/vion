@@ -128,7 +128,7 @@ describe("Video Publication, Visibility & HLS Playback Delivery", () => {
       });
       (db.orm.public.Upload as any).where = () => ({
         first: async () => completedPublicUpload,
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           updatedFields = data;
           return { ...completedPublicUpload, ...data };
         },
@@ -763,11 +763,11 @@ describe("Video Publication, Visibility & HLS Playback Delivery", () => {
           return this;
         },
         first: async () => videoToDelete,
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           updatedStatus = data;
           return { ...videoToDelete, ...data };
         },
-        delete: async () => {
+        deleteFirst: async () => {
           deletedUpload = true;
           return { count: 1 };
         },
@@ -802,8 +802,8 @@ describe("Video Publication, Visibility & HLS Playback Delivery", () => {
           return this;
         },
         first: async () => videoToDelete,
-        update: async () => ({ ...videoToDelete, isDeleted: true }),
-        delete: async () => ({ count: 1 }),
+        updateFirst: async () => ({ ...videoToDelete, isDeleted: true }),
+        deleteFirst: async () => ({ count: 1 }),
       });
 
       const storageSpy = spyOn(storageService, "deleteAllVideoAssets").mockImplementation(async () => ({
@@ -847,8 +847,8 @@ describe("Video Publication, Visibility & HLS Playback Delivery", () => {
           }
           return null; // Deleted in subsequent query
         },
-        update: async () => ({ ...videoToDelete, isDeleted: true }),
-        delete: async () => ({ count: 1 }),
+        updateFirst: async () => ({ ...videoToDelete, isDeleted: true }),
+        deleteFirst: async () => ({ count: 1 }),
       });
 
       const storageSpy = spyOn(storageService, "deleteAllVideoAssets").mockImplementation(async () => ({

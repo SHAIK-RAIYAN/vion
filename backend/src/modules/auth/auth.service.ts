@@ -29,12 +29,14 @@ async function signUpUser(input: SignupUser) {
 
   const hashedPass = await bcrypt.hash(data.password, SALT_ROUNDS);
 
-  const dob = Temporal.PlainDate.from(data.dob)
-    .toZonedDateTime({
-      timeZone: "UTC",
-      plainTime: Temporal.PlainTime.from("00:00"),
-    })
-    .toInstant();
+  const dob = new Date(
+    Temporal.PlainDate.from(data.dob)
+      .toZonedDateTime({
+        timeZone: "UTC",
+        plainTime: Temporal.PlainTime.from("00:00"),
+      })
+      .toInstant().epochMilliseconds,
+  );
 
   const result = await User.select(
     "id",
@@ -77,10 +79,7 @@ async function signInUser(input: SignInUser) {
   }
 
   const dob = userExists.dob
-    ? Temporal.Instant.from(userExists.dob)
-        .toZonedDateTimeISO("UTC")
-        .toPlainDate()
-        .toString()
+    ? userExists.dob.toISOString().slice(0, 10)
     : undefined;
 
   const token = jwt.sign(
@@ -196,10 +195,7 @@ async function googleAuth(input: { idToken: string }) {
   }
 
   const dob = user.dob
-    ? Temporal.Instant.from(user.dob)
-        .toZonedDateTimeISO("UTC")
-        .toPlainDate()
-        .toString()
+    ? user.dob.toISOString().slice(0, 10)
     : undefined;
 
   const token = jwt.sign(
@@ -261,7 +257,7 @@ async function resetPassword(input: { token: string; newPassword: string }) {
   }
 
   const hashedPassword = await bcrypt.hash(data.newPassword, SALT_ROUNDS);
-  await User.where({ id: user.id }).update({ password: hashedPassword });
+  await User.where({ id: user.id }).updateFirst({ password: hashedPassword });
 
   return { message: "Password reset successful. Please sign in with your new password." };
 }

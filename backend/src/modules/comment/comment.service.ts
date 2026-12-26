@@ -25,7 +25,7 @@ export async function createComment(
   }
 
   // Authorization gate: Private videos cannot receive comments from unauthorized users
-  if (upload.visibility === "PRIVATE" && upload.channel.userId !== userId) {
+  if (upload.visibility === "PRIVATE" && upload.channel?.userId !== userId) {
     throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
   }
 
@@ -62,7 +62,7 @@ export async function getCommentsByUpload(
 
   // Authorization gate: Comments on private videos are restricted to video owner
   if (upload.visibility === "PRIVATE") {
-    if (!currentUserId || upload.channel.userId !== currentUserId) {
+    if (!currentUserId || upload.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }
@@ -110,7 +110,7 @@ export async function updateComment(
     throw new AppError("You can only edit your own comment.", 403, "FORBIDDEN");
   }
 
-  await Comment.where({ id: commentId }).update({
+  await Comment.where({ id: commentId }).updateFirst({
     content: data.content,
   });
 
@@ -139,7 +139,7 @@ export async function deleteComment(commentId: string, userId: string) {
   }
 
   const isAuthor = comment.userId === userId;
-  const isVideoOwner = comment.upload.channel.userId === userId;
+  const isVideoOwner = comment.upload?.channel?.userId === userId;
 
   if (!isAuthor && !isVideoOwner) {
     throw new AppError(
@@ -149,7 +149,7 @@ export async function deleteComment(commentId: string, userId: string) {
     );
   }
 
-  await Comment.where({ id: commentId }).delete();
+  await Comment.where({ id: commentId }).deleteFirst();
 
   return { message: "Comment deleted successfully", success: true };
 }
@@ -171,8 +171,8 @@ export async function getCommentById(commentId: string, currentUserId?: string) 
   }
 
   // Authorization gate: Do not expose comments on private videos to unauthorized callers
-  if (comment.upload.visibility === "PRIVATE") {
-    if (!currentUserId || comment.upload.channel.userId !== currentUserId) {
+  if (comment.upload?.visibility === "PRIVATE") {
+    if (!currentUserId || comment.upload.channel?.userId !== currentUserId) {
       throw new AppError("This video is private.", 403, "PRIVATE_VIDEO");
     }
   }

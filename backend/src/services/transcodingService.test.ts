@@ -303,7 +303,7 @@ describe("FFmpeg Transcoding & Adaptive Streaming Pipeline", () => {
           first: async () => mockUpload,
         }),
         first: async () => mockUpload,
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           if (data.processingStatus) dbUpdatedStatus = data.processingStatus;
           if (data.hlsManifestUrl) dbUpdatedManifest = data.hlsManifestUrl;
           return { ...mockUpload, ...data };
@@ -359,7 +359,7 @@ describe("FFmpeg Transcoding & Adaptive Streaming Pipeline", () => {
       (db.orm.public.Upload as any).where = () => ({
         include: () => ({ first: async () => mockUpload }),
         first: async () => mockUpload,
-        update: async (data: any) => ({ ...mockUpload, ...data }),
+        updateFirst: async (data: any) => ({ ...mockUpload, ...data }),
       });
 
       try {
@@ -389,7 +389,7 @@ describe("FFmpeg Transcoding & Adaptive Streaming Pipeline", () => {
       (db.orm.public.Upload as any).where = () => ({
         include: () => ({ first: async () => mockUpload }),
         first: async () => mockUpload,
-        update: async (data: any) => ({ ...mockUpload, ...data }),
+        updateFirst: async (data: any) => ({ ...mockUpload, ...data }),
       });
 
       try {

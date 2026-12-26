@@ -651,7 +651,7 @@ export async function commitTranscodeCompletion(
   activeThumbnailUrl?: string,
 ): Promise<void> {
   // Update Upload table status
-  await Upload.where({ id: uploadId }).update({
+  await Upload.where({ id: uploadId }).updateFirst({
     processingStatus: "COMPLETED",
     hlsManifestUrl: masterManifestUrl,
     ...(activeThumbnailUrl ? { thumbnailUrl: activeThumbnailUrl } : {}),
@@ -747,7 +747,7 @@ export async function processVideoHlsPipeline(
     const eligibleLadder = determineTargetRenditions(videoInfo);
 
     // Transition state to TRANSCODING in database
-    await Upload.where({ id: uploadId }).update({
+    await Upload.where({ id: uploadId }).updateFirst({
       processingStatus: "TRANSCODING",
     });
 

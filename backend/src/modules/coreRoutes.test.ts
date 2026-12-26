@@ -125,7 +125,7 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
       (db.orm.public.Channel as any).first = async () => mockChannel;
       (db.orm.public.Subscription as any).where = () => ({
         first: async () => (hasSubscription ? { id: "sub_123" } : null),
-        delete: async () => {
+        deleteFirst: async () => {
           hasSubscription = false;
           return { count: 1 };
         },
@@ -167,11 +167,11 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
 
       (db.orm.public.Interaction as any).where = () => ({
         first: async () => storedInteraction,
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           storedInteraction = { ...storedInteraction, ...data };
           return storedInteraction;
         },
-        delete: async () => {
+        deleteFirst: async () => {
           storedInteraction = null;
           return { count: 1 };
         },
@@ -241,7 +241,7 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
 
       (db.orm.public.Interaction as any).where = () => ({
         first: async () => (hasInter ? { id: "inter_1" } : null),
-        delete: async () => {
+        deleteFirst: async () => {
           hasInter = false;
           return { count: 1 };
         },
@@ -347,7 +347,7 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
         include: () => ({
           first: async () => mockCommentRecord,
         }),
-        delete: async () => ({ count: 1 }),
+        deleteFirst: async () => ({ count: 1 }),
       });
 
       try {
@@ -388,11 +388,11 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
 
       (db.orm.public.WatchHistory as any).where = () => ({
         first: async () => storedHistory,
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           storedHistory = { ...storedHistory, ...data };
           return storedHistory;
         },
-        delete: async () => {
+        deleteFirst: async () => {
           storedHistory = null;
           return { count: 1 };
         },
@@ -454,9 +454,13 @@ describe("Remaining Core Backend Routes & Database Behavior", () => {
 
       (db.orm.public.WatchHistory as any).where = () => ({
         first: async () => (hasHist ? { id: "hist_1" } : null),
-        delete: async () => {
+        deleteFirst: async () => {
           hasHist = false;
           return { count: 1 };
+        },
+        deleteAndCount: async () => {
+          hasHist = false;
+          return 1;
         },
       });
 

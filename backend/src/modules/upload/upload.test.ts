@@ -263,7 +263,7 @@ describe("Upload Module Safety & Validation", () => {
         include: () => ({
           first: async () => uploadingMock,
         }),
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           if (data.processingStatus) updatedStatus = data.processingStatus;
           return { ...uploadingMock, ...data };
         },
@@ -309,6 +309,7 @@ describe("Upload Module Safety & Validation", () => {
           uploadService.createUpload(
             {
               title: "Oversized Video",
+              visibility: "PRIVATE",
               fileSize: MAX_UPLOAD_SIZE_BYTES + 1024,
             },
             "user_owner_1",
@@ -353,7 +354,7 @@ describe("Upload Module Safety & Validation", () => {
         include: () => ({
           first: async () => uploadingMock,
         }),
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           if (data.processingStatus) updatedStatus = data.processingStatus;
           return { ...uploadingMock, ...data };
         },
@@ -366,7 +367,6 @@ describe("Upload Module Safety & Validation", () => {
       let deletedKeys: string[] = [];
       const deleteSpy = spyOn(storageService, "deleteFiles").mockImplementation(async (_bucket, keys) => {
         deletedKeys = keys;
-        return keys;
       });
 
       try {
@@ -401,7 +401,7 @@ describe("Upload Module Safety & Validation", () => {
         include: () => ({
           first: async () => uploadingMock,
         }),
-        update: async (data: any) => {
+        updateFirst: async (data: any) => {
           if (data.processingStatus) updatedStatus = data.processingStatus;
           return { ...uploadingMock, ...data };
         },
@@ -414,7 +414,6 @@ describe("Upload Module Safety & Validation", () => {
       let deletedKeys: string[] = [];
       const deleteSpy = spyOn(storageService, "deleteFiles").mockImplementation(async (_bucket, keys) => {
         deletedKeys = keys;
-        return keys;
       });
 
       try {
