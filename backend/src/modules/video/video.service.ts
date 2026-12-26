@@ -434,7 +434,7 @@ export async function getThumbnailPresignedUrl(
     token: signed.token,
     headers: {
       "Content-Type": input.contentType,
-      "Cache-Control": "public, max-age=86400",
+      "Cache-Control": "public, max-age=31536000, immutable",
     },
   };
 }

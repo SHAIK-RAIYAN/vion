@@ -248,7 +248,14 @@ export async function uploadFile(
   options: { contentType?: string; upsert?: boolean; cacheControl?: string } = {},
 ): Promise<{ path: string; id?: string }> {
   const client = getSupabaseClient();
-  const cacheControl = options.cacheControl || (bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
+  // UUID-versioned objects are immutable -> 1-year cache; overwritable paths like default.jpg get 1h
+  const isImmutable =
+    !path.endsWith("/default.jpg") &&
+    !path.endsWith(".m3u8") &&
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(path);
+  const cacheControl =
+    options.cacheControl ||
+    (isImmutable ? "31536000" : bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
 
   let { data, error } = await client.storage
     .from(bucket)
@@ -302,7 +309,13 @@ export async function uploadFileFromDisk(
 
   const client = getSupabaseClient();
   const fileStream = fs.createReadStream(localFilePath);
-  const cacheControl = options.cacheControl || (bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
+  const isImmutable =
+    !storagePath.endsWith("/default.jpg") &&
+    !storagePath.endsWith(".m3u8") &&
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(storagePath);
+  const cacheControl =
+    options.cacheControl ||
+    (isImmutable ? "31536000" : bucket === STORAGE_THUMBNAILS_BUCKET ? "86400" : "3600");
 
   let { data, error } = await client.storage
     .from(bucket)

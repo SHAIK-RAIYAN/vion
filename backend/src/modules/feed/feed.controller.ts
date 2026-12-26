@@ -12,6 +12,7 @@ export const getFeed = asyncHandler(async (req: Request, res: Response) => {
     req.user?.id,
   );
 
+  res.setHeader("Vary", "Cookie, Authorization");
   if (feed === "subscriptions" || req.user?.id) {
     res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
   } else {
