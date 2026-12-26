@@ -28,15 +28,10 @@ import {
   ChevronDown,
   Film,
 } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { AppShell } from "@/components/navigation/AppShell";
 import ReusableErrorBoundary from "@/components/ReusableErrorBoundary";
+import { MediaImage } from "@/components/media/MediaImage";
 import { cn } from "@/lib/utils";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import { useGSAP } from "@gsap/react";
@@ -432,6 +427,7 @@ export function WatchContent({
       <ReusableErrorBoundary>
         <div ref={watchContainerRef} className="max-w-5xl mx-auto py-4 px-4 space-y-6">
           <div className="watch-details-fade">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- Intentional native anchor for cross-document View Transition back to feed */}
             <a
               href="/"
               onClick={(e) => {
@@ -792,14 +788,17 @@ export function WatchContent({
                   <CurtainLink
                     key={item.id}
                     href={`/watch/${item.id}`}
-                    className="group relative rounded-2xl overflow-hidden bg-card border border-border/80 hover:border-(--brand)/50 transition-all hover:scale-[1.02] duration-300 block shadow-sm hover:shadow-xl"
+                    className="media-card group relative rounded-2xl overflow-hidden bg-card border border-border/80 hover:border-(--brand)/50 block shadow-sm"
                   >
                     <div className="aspect-video w-full relative bg-neutral-900 overflow-hidden">
                       {item.thumbnailUrl ? (
-                        <img
+                        <MediaImage
                           src={item.thumbnailUrl}
                           alt={item.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                          fill
+                          sizes="(min-width: 640px) 33vw, 50vw"
+                          loading="lazy"
+                          className="media-card-media object-cover"
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-neutral-600">
@@ -807,7 +806,7 @@ export function WatchContent({
                         </div>
                       )}
                       {item.videos?.[0]?.resolution && (
-                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold bg-black/80 text-white backdrop-blur-xs">
+                        <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md text-[9px] font-mono font-bold bg-black/80 text-white">
                           {item.videos[0].resolution}
                         </span>
                       )}

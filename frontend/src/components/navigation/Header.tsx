@@ -21,8 +21,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { UploadDialog } from "@/components/studio/UploadDialog";
+import dynamic from "next/dynamic";
 import { SiteViewCounter } from "./SiteViewCounter";
+
+const UploadDialog = dynamic(
+  () => import("@/components/studio/UploadDialog").then((m) => m.UploadDialog),
+  { ssr: false },
+);
 import {
   Search,
   Sun,
@@ -476,11 +481,13 @@ export function Header({
         </div>
       </header>
 
-      {/* Video Upload Studio Dialog */}
-      <UploadDialog
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-      />
+      {/* Video Upload Studio Dialog (lazy-loaded on first open) */}
+      {isUploadOpen && (
+        <UploadDialog
+          isOpen={isUploadOpen}
+          onClose={() => setIsUploadOpen(false)}
+        />
+      )}
     </>
   );
 }

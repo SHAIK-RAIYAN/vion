@@ -114,6 +114,8 @@ export const DeleteVideoModal: React.FC<DeleteVideoModalProps> = ({
                 <img
                   src={thumbnailUrl}
                   alt={videoTitle}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover"
                 />
               ) : (

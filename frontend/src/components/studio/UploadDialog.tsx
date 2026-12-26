@@ -194,13 +194,17 @@ export function generateClientThumbnail(file: File): Promise<Blob | null> {
           ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
           canvas.toBlob(
             (blob) => {
+              canvas.width = 0;
+              canvas.height = 0;
               cleanup();
               resolve(blob);
             },
             "image/webp",
-            0.82,
+            0.78,
           );
         } else {
+          canvas.width = 0;
+          canvas.height = 0;
           cleanup();
           resolve(null);
         }
@@ -888,6 +892,8 @@ export function UploadDialog({ isOpen, onClose }: UploadDialogProps) {
                     muted
                     autoPlay
                     playsInline
+                    preload="metadata"
+                    disablePictureInPicture
                     className="w-full h-full object-contain cursor-pointer"
                     onClick={() => {
                       if (!previewVideoRef.current) return;

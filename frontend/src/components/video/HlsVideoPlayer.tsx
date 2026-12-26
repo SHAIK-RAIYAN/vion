@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef, useState, useCallback } from "react";
-import Hls from "hls.js";
+import type HlsType from "hls.js";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
+import { videoManager } from "@/lib/videoManager";
 import {
   Play,
   Pause,
@@ -58,7 +59,16 @@ export function HlsVideoPlayer({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const hlsRef = useRef<Hls | null>(null);
+  const hlsRef = useRef<HlsType | null>(null);
+  const untrackHlsRef = useRef<(() => void) | null>(null);
+
+  // Suspend any background preview cards while the watch player is mounted
+  useEffect(() => {
+    videoManager.suspend();
+    return () => {
+      videoManager.resume();
+    };
+  }, []);
 
   // Playback states
   const [isPlaying, setIsPlaying] = useState(false);
@@ -133,17 +143,23 @@ export function HlsVideoPlayer({
       return;
     }
 
+    let cancelled = false;
+    let cleanupDirect: (() => void) | undefined;
+
     setIsLoading(true);
     setHasError(false);
     setErrorMessage(null);
 
     // Clean up previous HLS instance if any
+    untrackHlsRef.current?.();
+    untrackHlsRef.current = null;
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
 
     const syncPlayback = () => {
+      if (cancelled) return;
       setIsLoading(false);
       syncVideoElement(video, {
         muted: isMuted,
@@ -156,37 +172,66 @@ export function HlsVideoPlayer({
     };
 
     if (manifestUrl) {
-      if (Hls.isSupported()) {
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          backBufferLength: 90,
-        });
-        hlsRef.current = hls;
+      if (video.canPlayType("application/vnd.apple.mpegurl")) {
+        // Native HLS for Safari / iOS (zero hls.js bundle download!)
+        video.src = manifestUrl;
+        const onMeta = () => syncPlayback();
+        const onErr = () => {
+          if (cancelled) return;
+          setHasError(true);
+          setErrorMessage("Playback error on native HLS.");
+        };
+        video.addEventListener("loadedmetadata", onMeta);
+        video.addEventListener("error", onErr);
+        cleanupDirect = () => {
+          video.removeEventListener("loadedmetadata", onMeta);
+          video.removeEventListener("error", onErr);
+        };
+      } else {
+        // Dynamically import hls.js only when needed
+        import("hls.js").then(({ default: Hls }) => {
+          if (cancelled) return;
+          if (!Hls.isSupported()) {
+            setHasError(true);
+            setErrorMessage("Your browser does not support HLS video playback.");
+            setIsLoading(false);
+            return;
+          }
 
-        hls.loadSource(manifestUrl);
-        hls.attachMedia(video);
+          const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            capLevelToPlayerSize: true,
+            startLevel: -1,
+            maxBufferLength: 20,
+            backBufferLength: 60,
+          });
+          hlsRef.current = hls;
+          untrackHlsRef.current = videoManager.trackHls(hls);
 
-        hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-          setIsLoading(false);
-          const parsedLevels: QualityLevel[] = data.levels.map((lvl, index) => ({
-            index,
-            height: lvl.height,
-            bitrate: lvl.bitrate,
-            label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}k`,
-          }));
-          // Sort highest resolution first
-          setLevels(parsedLevels.sort((a, b) => b.height - a.height));
+          hls.loadSource(manifestUrl);
+          hls.attachMedia(video);
 
-          syncPlayback();
-        });
+          hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
+            if (cancelled) return;
+            setIsLoading(false);
+            const parsedLevels: QualityLevel[] = data.levels.map((lvl, index) => ({
+              index,
+              height: lvl.height,
+              bitrate: lvl.bitrate,
+              label: lvl.height ? `${lvl.height}p` : `${Math.round(lvl.bitrate / 1000)}k`,
+            }));
+            setLevels(parsedLevels.sort((a, b) => b.height - a.height));
+            syncPlayback();
+          });
 
-        hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
-          setCurrentLevel(hls.autoLevelEnabled ? -1 : data.level);
-        });
+          hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
+            if (cancelled) return;
+            setCurrentLevel(hls.autoLevelEnabled ? -1 : data.level);
+          });
 
-        hls.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal) {
+          hls.on(Hls.Events.ERROR, (_, data) => {
+            if (cancelled || !data.fatal) return;
             switch (data.type) {
               case Hls.ErrorTypes.NETWORK_ERROR:
                 hls.startLoad();
@@ -200,28 +245,21 @@ export function HlsVideoPlayer({
                 setErrorMessage("Failed to load video stream.");
                 break;
             }
+          });
+        }).catch(() => {
+          if (!cancelled) {
+            setHasError(true);
+            setErrorMessage("Unable to initialize HLS player.");
+            setIsLoading(false);
           }
         });
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        // Native HLS for Safari / iOS
-        video.src = manifestUrl;
-        video.addEventListener("loadedmetadata", () => {
-          syncPlayback();
-        });
-        video.addEventListener("error", () => {
-          setHasError(true);
-          setErrorMessage("Playback error on native HLS.");
-        });
-      } else {
-        setHasError(true);
-        setErrorMessage("Your browser does not support HLS video playback.");
-        setIsLoading(false);
       }
     } else if (directUrl) {
       // Direct progressive playback for original video (transcoding deferred)
       video.src = directUrl;
 
       const handleLoadedMetadata = () => {
+        if (cancelled) return;
         setIsLoading(false);
         const sourceHeight = video.videoHeight || 1080;
         const resLabel = availableResolutions?.[0] || `${sourceHeight}p`;
@@ -234,11 +272,11 @@ export function HlsVideoPlayer({
           },
         ]);
         setCurrentLevel(0);
-
         syncPlayback();
       };
 
       const handleError = () => {
+        if (cancelled) return;
         setHasError(true);
         setErrorMessage("Unable to load video stream directly.");
         setIsLoading(false);
@@ -246,14 +284,17 @@ export function HlsVideoPlayer({
 
       video.addEventListener("loadedmetadata", handleLoadedMetadata);
       video.addEventListener("error", handleError);
-
-      return () => {
+      cleanupDirect = () => {
         video.removeEventListener("loadedmetadata", handleLoadedMetadata);
         video.removeEventListener("error", handleError);
       };
     }
 
     return () => {
+      cancelled = true;
+      cleanupDirect?.();
+      untrackHlsRef.current?.();
+      untrackHlsRef.current = null;
       if (hlsRef.current) {
         try {
           hlsRef.current.stopLoad();

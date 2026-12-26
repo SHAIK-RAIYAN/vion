@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import Lenis from "lenis";
 import { gsap, ScrollTrigger, prefersReducedMotion } from "@/lib/gsap";
+import { getDeviceTier, isTouchPrimaryDevice } from "@/lib/deviceTier";
 
 interface LenisContextValue {
   lenis: Lenis | null;
@@ -18,8 +19,8 @@ export function LenisProvider({ children }: { children: React.ReactNode }) {
   const [lenis, setLenis] = useState<Lenis | null>(null);
 
   useEffect(() => {
-    // If user prefers reduced motion, do not initialize smooth momentum scrolling
-    if (prefersReducedMotion()) {
+    // Skip smooth momentum scrolling on reduced motion, low-tier hardware, or touch-primary devices
+    if (prefersReducedMotion() || getDeviceTier() === "low" || isTouchPrimaryDevice()) {
       return;
     }
 
@@ -30,7 +31,7 @@ export function LenisProvider({ children }: { children: React.ReactNode }) {
       gestureOrientation: "vertical",
       smoothWheel: true,
       wheelMultiplier: 1,
-      touchMultiplier: 1.5,
+      touchMultiplier: 1,
     });
 
     setLenis(lenisInstance);

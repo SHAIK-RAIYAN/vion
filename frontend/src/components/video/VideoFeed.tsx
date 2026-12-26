@@ -5,9 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { useViewMode } from "@/context/ViewModeContext";
 import { api } from "@/lib/api";
-import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import type { PaginationMeta, Upload } from "@/types/api";
-import { useGSAP } from "@gsap/react";
 import {
   AlertCircle,
   RefreshCw,
@@ -166,7 +164,7 @@ export function VideoFeed({ searchQuery = "", initialFeed }: VideoFeedProps) {
   if (loading) {
     return (
       <div className="w-full flex flex-col items-center justify-center min-h-[60vh] p-8">
-        <div className="relative w-full max-w-[840px] sm:max-w-[960px] md:max-w-[1040px] lg:max-w-[1120px] aspect-video max-h-[70vh] rounded-xl sm:rounded-2xl border border-black/10 dark:border-white/8 bg-white/70 dark:bg-neutral-950/60 overflow-hidden flex flex-col items-center justify-center mt-6 sm:mt-8 shadow-2xl backdrop-blur-md">
+        <div className="relative w-full max-w-[840px] sm:max-w-[960px] md:max-w-[1040px] lg:max-w-[1120px] aspect-video max-h-[70vh] rounded-xl sm:rounded-2xl border border-black/10 dark:border-white/8 bg-white/90 dark:bg-neutral-950/90 overflow-hidden flex flex-col items-center justify-center mt-6 sm:mt-8 shadow-2xl">
           <div className="w-full h-11 sm:h-12 bg-neutral-100/80 dark:bg-black/60 border-b border-black/5 dark:border-white/5 px-6 flex items-center justify-between animate-pulse">
             <div className="w-24 h-3 rounded bg-neutral-300 dark:bg-white/10" />
             <div className="w-48 h-3 rounded bg-neutral-300 dark:bg-white/10" />

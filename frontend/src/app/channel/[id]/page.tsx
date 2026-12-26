@@ -186,6 +186,8 @@ export default function ChannelPage({
               <img
                 src={channel.bannerUrl}
                 alt={channel.channelName}
+                decoding="async"
+                fetchPriority="high"
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -204,6 +206,7 @@ export default function ChannelPage({
                   <img
                     src={channel.profilePictureUrl}
                     alt={channel.channelName}
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                 ) : (

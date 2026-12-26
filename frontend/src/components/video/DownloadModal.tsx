@@ -147,6 +147,8 @@ export const DownloadModal: React.FC<DownloadModalProps> = ({
             <img
               src={thumbnailUrl}
               alt=""
+              loading="lazy"
+              decoding="async"
               className="w-16 h-10 object-cover rounded-lg shrink-0 border border-border/50"
             />
           ) : (

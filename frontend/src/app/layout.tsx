@@ -14,6 +14,7 @@ import {
   Preloader,
 } from "@/components/transitions";
 import { ViewTransitionManager } from "@/components/transitions/ViewTransitionManager";
+import { DeviceTierInit } from "@/components/media/DeviceTierInit";
 import { ViewModeProvider } from "@/context/ViewModeContext";
 
 const inter = Inter({
@@ -130,6 +131,15 @@ export default function RootLayout({
       className={`${inter.variable} ${outfit.variable} ${jakarta.variable}`}
     >
       <head>
+        <link
+          rel="preconnect"
+          href="https://nnenbfpjtggrhamveeiw.supabase.co"
+          crossOrigin="anonymous"
+        />
+        <link
+          rel="dns-prefetch"
+          href="https://nnenbfpjtggrhamveeiw.supabase.co"
+        />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{if(sessionStorage.getItem("vion_welcomed_session")==="true"){document.documentElement.classList.add("vion-welcomed");}}catch(e){}`,
@@ -151,6 +161,7 @@ export default function RootLayout({
               <FontProvider>
                 <AuthProvider>
                   <ViewModeProvider>
+                    <DeviceTierInit />
                     <ViewTransitionManager />
                     <CurtainTransitionOverlay />
                     <Preloader />

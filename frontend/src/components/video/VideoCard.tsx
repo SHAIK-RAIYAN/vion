@@ -1,6 +1,7 @@
 "use client";
 
 import { CurtainLink } from "@/components/transitions";
+import { MediaImage } from "@/components/media/MediaImage";
 import type { Upload } from "@/types/api";
 import { Play, User as UserIcon } from "lucide-react";
 
@@ -37,7 +38,7 @@ export function VideoCard({ video }: VideoCardProps) {
   const channelName = video.channel?.channelName || "Creator";
 
   return (
-    <div className="group flex flex-col rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-950 overflow-hidden shadow-md hover:border-black/20 dark:hover:border-white/25 hover:shadow-2xl transition-all duration-300">
+    <div className="media-card group flex flex-col rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-950 overflow-hidden shadow-md hover:border-black/20 dark:hover:border-white/25">
       {/* Slim Metadata Header Bar */}
       <div className="h-10 bg-neutral-100/90 dark:bg-black/90 border-b border-black/5 dark:border-white/8 px-3.5 flex items-center justify-between text-xs text-neutral-900 dark:text-white shrink-0 gap-2">
         <span className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 tracking-wider uppercase shrink-0">
@@ -54,9 +55,13 @@ export function VideoCard({ video }: VideoCardProps) {
 
         <div className="flex items-center gap-1.5 shrink-0 max-w-35 sm:max-w-xs justify-end">
           {video.channel?.profilePictureUrl ? (
-            <img
+            <MediaImage
               src={video.channel.profilePictureUrl}
               alt={channelName}
+              width={18}
+              height={18}
+              sizes="18px"
+              fadeIn={false}
               className="w-4.5 h-4.5 rounded-full object-cover border border-black/10 dark:border-white/10 shrink-0"
             />
           ) : (
@@ -76,15 +81,13 @@ export function VideoCard({ video }: VideoCardProps) {
         className="relative aspect-video w-full bg-black overflow-hidden group/media cursor-pointer block"
       >
         {video.thumbnailUrl ? (
-          <img
+          <MediaImage
             src={video.thumbnailUrl}
             alt={video.title}
+            fill
+            sizes="(min-width: 1536px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
             loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover group-hover/media:scale-105 transition-transform duration-500 ease-out"
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
+            className="media-card-media object-cover"
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-radial from-neutral-900 to-black text-neutral-500">
@@ -99,18 +102,18 @@ export function VideoCard({ video }: VideoCardProps) {
         <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 pointer-events-none" />
 
         {/* Play Glyph on Hover */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/media:opacity-100 transition-opacity duration-300">
-          <div className="w-12 h-12 rounded-full bg-black/60 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-xl scale-90 group-hover/media:scale-100 transition-transform">
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover/media:opacity-100 transition-opacity duration-200 pointer-events-none">
+          <div className="w-12 h-12 rounded-full bg-black/70 border border-white/20 flex items-center justify-center shadow-xl scale-90 group-hover/media:scale-100 transition-transform duration-200">
             <Play className="w-5 h-5 text-white fill-white ml-0.5" />
           </div>
         </div>
 
         {/* Bottom Badges */}
         <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between pointer-events-none">
-          <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-xs text-[9px] font-mono font-bold text-white border border-white/10">
+          <span className="px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono font-bold text-white border border-white/10">
             {topResolution}
           </span>
-          <span className="px-1.5 py-0.5 rounded bg-black/80 backdrop-blur-xs text-[9px] font-mono text-neutral-300">
+          <span className="px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono text-neutral-300">
             {formatViews(video.viewCount)}
           </span>
         </div>
