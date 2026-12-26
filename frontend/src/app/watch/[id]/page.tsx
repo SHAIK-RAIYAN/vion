@@ -1,15 +1,17 @@
-import React, { Suspense } from "react";
+import React, { Suspense, cache } from "react";
 import type { Metadata } from "next";
 import { WatchContent } from "./WatchContent";
 import type { Upload } from "@/types/api";
 
-async function fetchVideoById(id: string): Promise<Upload | null> {
+// React cache() deduplicates generateMetadata() + WatchPage() into ONE request per SSR render,
+// and ?poll=true ensures metadata crawls never trigger viewCount DB writes!
+const fetchVideoById = cache(async (id: string): Promise<Upload | null> => {
   try {
     const apiUrl =
       process.env.BACKEND_URL ||
       process.env.NEXT_PUBLIC_API_URL ||
       "http://localhost:5000/api/v1";
-    const res = await fetch(`${apiUrl}/videos/${id}`, {
+    const res = await fetch(`${apiUrl}/videos/${id}?poll=true`, {
       next: { revalidate: 60 },
     });
 
@@ -21,7 +23,7 @@ async function fetchVideoById(id: string): Promise<Upload | null> {
     // Graceful fallback if backend is waking up or during SSG build
   }
   return null;
-}
+});
 
 export async function generateMetadata({
   params,

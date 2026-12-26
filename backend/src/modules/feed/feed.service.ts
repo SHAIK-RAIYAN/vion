@@ -2,10 +2,30 @@ import { db } from "../../prisma/db";
 import { getPaginationMeta, type Pagination } from "../../utils/pagination";
 import * as storageService from "../../services/storageService";
 import { STORAGE_RAW_BUCKET, isStorageConfigured } from "../../config/config";
+import { queryCache } from "../../utils/memoryCache";
 
 const { Upload, Subscription } = db.orm.public;
 
 export async function getFeed(
+  pagination: Pagination & { cursor?: string; feed?: "all" | "subscriptions" },
+  currentUserId?: string,
+) {
+  const { page, limit, cursor, feed } = pagination;
+
+  // Cache public anonymous feed pages with TTL 45s + SWR 120s + singleflight coalescing
+  if (feed !== "subscriptions") {
+    const cacheKey = `feed:all:p${page}:l${limit}:c${cursor || ""}`;
+    return queryCache.getOrLoad(
+      cacheKey,
+      () => fetchFeedFromDb({ page, limit, cursor, feed }, undefined),
+      { ttlMs: 45_000, swrMs: 120_000 },
+    );
+  }
+
+  return fetchFeedFromDb({ page, limit, cursor, feed }, currentUserId);
+}
+
+async function fetchFeedFromDb(
   pagination: Pagination & { cursor?: string; feed?: "all" | "subscriptions" },
   currentUserId?: string,
 ) {

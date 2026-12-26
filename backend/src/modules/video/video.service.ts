@@ -15,6 +15,8 @@ import {
   type UpdateVideoInput,
 } from "./video.schema";
 import * as interactionService from "../interaction/interaction.service";
+import { invalidatePublicVideoCaches, queryCache } from "../../utils/memoryCache";
+import { getPendingViewDelta, queueViewIncrement } from "../../utils/viewBatcher";
 
 const { Upload, Channel, Video, User, Interaction, Comment, WatchHistory } = db.orm.public;
 
@@ -89,6 +91,7 @@ export async function publishVideo(input: PublishVideoInput, userId: string) {
     processingStatus: "COMPLETED",
   });
 
+  invalidatePublicVideoCaches(data.uploadId);
   return published;
 }
 
@@ -97,17 +100,73 @@ export async function getVideoById(
   currentUserId?: string,
   options: GetVideoOptions = {},
 ) {
-  const video = await Upload.where({ id: videoId, isDeleted: false })
-    .include("channel", (c) =>
-      c.select("id", "userId", "handle", "channelName", "profilePictureUrl"),
-    )
-    .include("videos", (v) => v.select("id", "resolution", "url"))
-    .include("comments", (c) => c.count())
-    .include("interactions", (i) => i.count())
-    .first();
+  const cacheKey = `video:${videoId}`;
 
-  if (!video) {
-    throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
+  const loadVideo = async () => {
+    const found = await Upload.where({ id: videoId, isDeleted: false })
+      .include("channel", (c) =>
+        c.select("id", "userId", "handle", "channelName", "profilePictureUrl"),
+      )
+      .include("videos", (v) => v.select("id", "resolution", "url"))
+      .include("comments", (c) => c.count())
+      .include("interactions", (i) => i.count())
+      .first();
+
+    if (!found) {
+      throw new AppError("Video not found.", 404, "VIDEO_NOT_FOUND");
+    }
+
+    const isReady =
+      found.processingStatus === "COMPLETED" &&
+      (Boolean(found.hlsManifestUrl) || (found.videos && found.videos.length > 0));
+
+    // Resolve signed URLs for direct playback (cached inside storageService)
+    const resolvedVideos = await Promise.all(
+      (found.videos || []).map(async (v) => {
+        let streamUrl = v.url;
+        if (!streamUrl.startsWith("http") || streamUrl.includes(`/${STORAGE_RAW_BUCKET}/`)) {
+          try {
+            const rawKey = streamUrl.startsWith("http")
+              ? streamUrl.split(`/${STORAGE_RAW_BUCKET}/`)[1]?.split("?")[0]
+              : streamUrl;
+            if (rawKey && isStorageConfigured()) {
+              streamUrl = await storageService.createSignedDownloadUrl(
+                STORAGE_RAW_BUCKET,
+                decodeURIComponent(rawKey),
+                86400, // 24-hour signed playback token
+              );
+            }
+          } catch {
+            // Keep existing URL if signing fails
+          }
+        }
+        return {
+          ...v,
+          url: streamUrl,
+        };
+      }),
+    );
+
+    return {
+      ...found,
+      videos: resolvedVideos,
+      isReady,
+    };
+  };
+
+  let video: Awaited<ReturnType<typeof loadVideo>>;
+  const cached = queryCache.get<Awaited<ReturnType<typeof loadVideo>>>(cacheKey);
+  if (cached && cached.value.visibility === "PUBLIC" && cached.value.processingStatus === "COMPLETED") {
+    video = cached.value;
+    if (cached.isStale) {
+      void queryCache.getOrLoad(cacheKey, loadVideo, { ttlMs: 60_000, swrMs: 180_000 }).catch(() => {});
+    }
+  } else {
+    video = await loadVideo();
+    // Only cache PUBLIC, COMPLETED videos so private/draft records never enter shared cache
+    if (video.visibility === "PUBLIC" && video.processingStatus === "COMPLETED") {
+      queryCache.set(cacheKey, video, 60_000, 180_000);
+    }
   }
 
   // Authorization gate for private videos: only the channel owner can access
@@ -117,55 +176,18 @@ export async function getVideoById(
     }
   }
 
-  // Deliberate view increment strategy: debounced by 60s cooldown per client
-  let updatedViewCount = video.viewCount;
+  // Batched write-behind view increment (debounced 60s per client, flushed every 30s atomically)
+  let pendingDelta = getPendingViewDelta(videoId);
   if (options.recordView && options.clientIdentifier) {
     if (shouldIncrementView(options.clientIdentifier, videoId)) {
-      updatedViewCount = video.viewCount + 1;
-      try {
-        await Upload.where({ id: videoId }).updateFirst({ viewCount: updatedViewCount });
-      } catch (err: any) {
-        console.warn(`[Video Service] View count update notice for ${videoId}: ${err.message}`);
-      }
+      queueViewIncrement(videoId);
+      pendingDelta += 1;
     }
   }
 
-  const isReady =
-    video.processingStatus === "COMPLETED" &&
-    (Boolean(video.hlsManifestUrl) || (video.videos && video.videos.length > 0));
-
-  // Resolve signed URLs for direct playback of raw storage assets
-  const resolvedVideos = await Promise.all(
-    (video.videos || []).map(async (v) => {
-      let streamUrl = v.url;
-      if (!streamUrl.startsWith("http") || streamUrl.includes(`/${STORAGE_RAW_BUCKET}/`)) {
-        try {
-          const rawKey = streamUrl.startsWith("http")
-            ? streamUrl.split(`/${STORAGE_RAW_BUCKET}/`)[1]?.split("?")[0]
-            : streamUrl;
-          if (rawKey && isStorageConfigured()) {
-            streamUrl = await storageService.createSignedDownloadUrl(
-              STORAGE_RAW_BUCKET,
-              decodeURIComponent(rawKey),
-              86400, // 24-hour signed playback token
-            );
-          }
-        } catch {
-          // Keep existing URL if signing fails
-        }
-      }
-      return {
-        ...v,
-        url: streamUrl,
-      };
-    }),
-  );
-
   return {
     ...video,
-    videos: resolvedVideos,
-    viewCount: updatedViewCount,
-    isReady,
+    viewCount: video.viewCount + pendingDelta,
   };
 }
 
@@ -195,6 +217,7 @@ export async function updateVideo(
     ...(data.visibility ? { visibility: data.visibility } : {}),
   });
 
+  invalidatePublicVideoCaches(videoId);
   return updated;
 }
 
@@ -271,6 +294,7 @@ export async function deleteVideo(videoId: string, userId: string, userEmail?: s
     }
   }
 
+  invalidatePublicVideoCaches(videoId);
   return {
     success: true,
     videoId,
@@ -458,6 +482,7 @@ export async function finalizeThumbnail(
   }
 
   const updated = await Upload.where({ id: videoId }).updateFirst({ thumbnailUrl });
+  invalidatePublicVideoCaches(videoId);
   return updated;
 }
 

@@ -36,6 +36,12 @@ const getVideoById = asyncHandler(async (req: Request, res: Response) => {
     clientIdentifier,
     recordView,
   });
+  res.setHeader("Vary", "Cookie, Authorization");
+  if (!req.user && video.visibility === "PUBLIC" && video.processingStatus === "COMPLETED") {
+    res.setHeader("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+  } else {
+    res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
+  }
   res.status(200).json({
     success: true,
     message: "Video fetched successfully",

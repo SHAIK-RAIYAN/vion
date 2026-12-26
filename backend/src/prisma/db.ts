@@ -16,7 +16,8 @@ export const db = postgres({
 
 export const pgPool = new Pool({
   connectionString: DB_URL,
-  max: 10,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
+  max: 5, // Keep pool lean for Neon free-tier pooler & Render RAM
+  idleTimeoutMillis: 10000, // Release idle sockets promptly so Neon can scale to zero
+  connectionTimeoutMillis: 10000, // Accommodate Neon cold-start wakeup cleanly
+  allowExitOnIdle: true,
 });

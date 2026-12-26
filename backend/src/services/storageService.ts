@@ -15,6 +15,7 @@ import {
   isStorageConfigured,
 } from "../config/config";
 import { AppError } from "../utils/AppError";
+import { signedUrlCache } from "../utils/memoryCache";
 
 export const STORAGE_BUCKETS = {
   /** Private bucket for raw ingests before transcoding (Access only via signed URLs) */
@@ -206,6 +207,17 @@ export async function createSignedDownloadUrl(
   expiresInSeconds = 3600,
   options?: { download?: string | boolean },
 ): Promise<string> {
+  // Reuse signed playback URLs (not attachment downloads) for 25% of their expiry window
+  // to eliminate redundant Supabase signing calls on feed/watch bursts
+  const isCacheable = !options?.download && expiresInSeconds >= 1800;
+  const cacheKey = `signed:${bucket}:${path}:${expiresInSeconds}`;
+  if (isCacheable) {
+    const cached = signedUrlCache.get<string>(cacheKey);
+    if (cached && !cached.isStale) {
+      return cached.value;
+    }
+  }
+
   const client = getSupabaseClient();
 
   const { data, error } = await client.storage
@@ -218,6 +230,11 @@ export async function createSignedDownloadUrl(
       error ? 500 : 404,
       "STORAGE_DOWNLOAD_URL_ERROR",
     );
+  }
+
+  if (isCacheable) {
+    const ttlMs = Math.min(6 * 60 * 60 * 1000, Math.floor(expiresInSeconds * 250));
+    signedUrlCache.set(cacheKey, data.signedUrl, ttlMs, 0);
   }
 
   return data.signedUrl;

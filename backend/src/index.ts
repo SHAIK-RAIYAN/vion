@@ -1,7 +1,8 @@
 import "temporal-polyfill/global";
 import express from "express";
 import { FRONTEND_URL, NODE_ENV, PORT, WORKER_MODE, ENABLE_WORKER } from "./config/config";
-import { db } from "./prisma/db";
+import { db, pgPool } from "./prisma/db";
+import { flushViewIncrements, stopViewBatcherTimer } from "./utils/viewBatcher";
 import {
   startPeriodicMemoryDiagnostics,
   stopPeriodicMemoryDiagnostics,
@@ -147,12 +148,8 @@ app.use(errorHandler);
 
 export const server = app.listen(PORT, async () => {
   console.log(`[Vion Server] Started listening on port ${PORT} (${NODE_ENV})`);
-  try {
-    await db.connect();
-    console.log("[Vion Server] Connected to Neon PostgreSQL database");
-  } catch (err: any) {
-    console.error("[Vion Server] Database connection warning:", err?.message || err);
-  }
+  // Lazy DB connection: do NOT wake Neon compute on server boot / health checks.
+  // Prisma 8 connects automatically on the first actual query.
   try {
     const { ensureStorageBucketsExist } = await import("./services/storageService");
     await ensureStorageBucketsExist();
@@ -190,6 +187,8 @@ async function gracefulShutdown(signal: string) {
   if (isShuttingDown) return;
   isShuttingDown = true;
   stopPeriodicMemoryDiagnostics();
+  stopViewBatcherTimer();
+  await flushViewIncrements().catch(() => {});
 
   // Terminate background worker cleanly
   if (WORKER_MODE === "embedded") {
@@ -215,6 +214,7 @@ async function gracefulShutdown(signal: string) {
         await (db as any).disconnect();
         console.info("[Vion Server] Database connection closed.");
       }
+      await pgPool.end();
     } catch (err: any) {
       console.error("[Vion Server] Error closing database connection:", err?.message);
     } finally {

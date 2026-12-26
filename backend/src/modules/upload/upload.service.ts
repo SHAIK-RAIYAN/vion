@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { db } from "../../prisma/db";
 import { AppError } from "../../utils/AppError";
+import { invalidatePublicVideoCaches } from "../../utils/memoryCache";
 import { getPaginationMeta, type Pagination } from "../../utils/pagination";
 import {
   createUploadSchema,
@@ -367,6 +368,7 @@ export async function updateUpload(
     ...(data.tags !== undefined ? { tags: data.tags || null } : {}),
   });
 
+  invalidatePublicVideoCaches(uploadId);
   return updated;
 }
 
@@ -517,6 +519,7 @@ export async function finalizeUpload(
     processingStatus: "COMPLETED",
   });
   upload.processingStatus = "COMPLETED";
+  invalidatePublicVideoCaches(uploadId);
 
   return {
     uploadId: upload.id,

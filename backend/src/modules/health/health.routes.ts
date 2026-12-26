@@ -5,6 +5,7 @@ import { checkStorageHealth } from "../../services/storageService";
 import { getQueueMetrics } from "../../queue/videoQueue";
 import { getSanitizedConfigSummary } from "../../config/config";
 import { getMemorySnapshot } from "../../utils/memoryDiagnostics";
+import { queryCache, signedUrlCache } from "../../utils/memoryCache";
 
 const router = Router();
 
@@ -24,6 +25,10 @@ router.get("/", (req: Request, res: Response) => {
       service: "vion-backend",
       version: "1.0.0",
       memory: getMemorySnapshot(),
+      cache: {
+        queries: queryCache.getStats(),
+        signedUrls: signedUrlCache.getStats(),
+      },
       config: getSanitizedConfigSummary(),
     },
   });

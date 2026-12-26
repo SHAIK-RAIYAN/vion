@@ -1,5 +1,6 @@
 import { pgPool } from "../../prisma/db";
 import { getPaginationMeta, type Pagination } from "../../utils/pagination";
+import { queryCache } from "../../utils/memoryCache";
 import {
   normalizeQuery,
   correctKnownTypos,
@@ -147,8 +148,18 @@ function determineMatchReasons(
  */
 export async function searchContent(query: string, pagination: Pagination) {
   const { page, limit } = pagination;
-  const offset = (page - 1) * limit;
   const rawQuery = (query || "").trim();
+  const cacheKey = `search:${rawQuery.toLowerCase()}:p${page}:l${limit}`;
+  return queryCache.getOrLoad(
+    cacheKey,
+    () => executeSearchQuery(rawQuery, pagination),
+    { ttlMs: 60_000, swrMs: 180_000 },
+  );
+}
+
+async function executeSearchQuery(rawQuery: string, pagination: Pagination) {
+  const { page, limit } = pagination;
+  const offset = (page - 1) * limit;
 
   // Handle empty query: return latest public discover feed without expensive search computation
   if (!rawQuery) {
@@ -381,6 +392,16 @@ export async function getSuggestions(query: string): Promise<string[]> {
   if (!sanitized) {
     return [];
   }
+
+  const cacheKey = `suggestions:${sanitized.toLowerCase()}`;
+  return queryCache.getOrLoad(
+    cacheKey,
+    () => fetchSuggestionsFromDb(sanitized),
+    { ttlMs: 120_000, swrMs: 300_000 },
+  );
+}
+
+async function fetchSuggestionsFromDb(sanitized: string): Promise<string[]> {
 
   const normalized = normalizeQuery(sanitized);
   const rawTokens = normalized.split(/\s+/).filter(Boolean);
