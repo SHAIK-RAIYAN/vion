@@ -13,6 +13,7 @@ import {
   CurtainTransitionOverlay,
   Preloader,
 } from "@/components/transitions";
+import { ViewTransitionManager } from "@/components/transitions/ViewTransitionManager";
 import { ViewModeProvider } from "@/context/ViewModeContext";
 
 const inter = Inter({
@@ -128,6 +129,13 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${inter.variable} ${outfit.variable} ${jakarta.variable}`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{if(sessionStorage.getItem("vion_welcomed_session")==="true"){document.documentElement.classList.add("vion-welcomed");}}catch(e){}`,
+          }}
+        />
+      </head>
       <body
         suppressHydrationWarning
         className="min-h-screen bg-background text-foreground antialiased selection:bg-(--brand) selection:text-white"
@@ -143,6 +151,7 @@ export default function RootLayout({
               <FontProvider>
                 <AuthProvider>
                   <ViewModeProvider>
+                    <ViewTransitionManager />
                     <CurtainTransitionOverlay />
                     <Preloader />
                     {children}

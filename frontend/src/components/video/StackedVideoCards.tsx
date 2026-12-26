@@ -16,7 +16,7 @@ import {
 import { useCurtainTransition } from "@/components/transitions/CurtainTransitionContext";
 import { useViewMode } from "@/context/ViewModeContext";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
-import { animateCardToWatchPage } from "@/lib/heroTransition";
+import { syncVideoElement } from "@/lib/videoSync";
 import { useLenisContext } from "@/providers/LenisProvider";
 import type { Upload } from "@/types/api";
 
@@ -263,7 +263,7 @@ const CardVideoPlayer = memo(function CardVideoPlayer({
 
       const play = () => {
         if (isCancelled) return;
-        element.play().catch(() => {});
+        syncVideoElement(element, { muted: true, autoplay: true });
       };
 
       if (source.type === "hls") {
@@ -358,6 +358,18 @@ const CardVideoPlayer = memo(function CardVideoPlayer({
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [isActive]);
 
+  // Re-synchronize video to deterministic wall clock when page is restored from BFCache
+  useEffect(() => {
+    const onPageShow = () => {
+      const element = videoRef.current;
+      if (element && isActive) {
+        syncVideoElement(element, { muted: true, autoplay: true });
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [isActive]);
+
   const isInitialPosterBatch = slot < 8;
 
   return (
@@ -443,7 +455,25 @@ export function StackedVideoCards({
   const touchStartAtRef = useRef(0);
   const touchRecentSamplesRef = useRef<Array<{ y: number; time: number }>>([]);
   const processQueueRef = useRef<() => void>(() => {});
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const lastId = sessionStorage.getItem("vion_last_active_card_id");
+        if (lastId) {
+          const found = videos.findIndex((v) => v.id === lastId);
+          if (found !== -1) return found;
+        }
+        const lastIdx = sessionStorage.getItem("vion_last_active_index");
+        if (lastIdx !== null) {
+          const parsed = parseInt(lastIdx, 10);
+          if (!isNaN(parsed) && parsed >= 0 && parsed < videos.length) {
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    return 0;
+  });
 
   const videoSignature = videos.map((video) => video.id).join("|");
   const videoCount = videos.length;
@@ -893,40 +923,42 @@ export function StackedVideoCards({
   );
 
   // =========================================================================
-  // SEAMLESS HERO CLICK-TO-WATCH TRANSITION
-  // Preserves existing seamless hero transition into the /watch/[id] player
+  // SEAMLESS VIEW TRANSITION CLICK-TO-WATCH
+  // Triggers browser-native cross-document View Transition into /watch/[id]
   // =========================================================================
   const handleFrontCardClick = useCallback(
     (video: Upload) => {
       if (isAnimatingRef.current || isNavigatingRef.current) return;
       isNavigatingRef.current = true;
-      isAnimatingRef.current = true;
       pendingIntentRef.current = 0;
-      skipNextTransition();
+
+      try {
+        sessionStorage.setItem("vion_last_active_card_id", video.id);
+        sessionStorage.setItem("vion_last_active_index", String(currentIndexRef.current));
+      } catch {}
 
       const activeCard = cardsRef.current[currentIndexRef.current];
-      const otherCards = cardsRef.current.filter((_, index) => index !== currentIndexRef.current);
-      gsap.to([...otherCards, ".decor-element"], {
-        opacity: 0,
-        scale: 0.96,
-        y: "+=10",
-        duration: 0.32,
-        ease: "power2.inOut",
-      });
-
-      if (activeCard) {
-        animateCardToWatchPage({
-          cardElement: activeCard,
-          video,
-          router,
-          skipCurtainTransition: skipNextTransition,
-        });
+      const link = activeCard?.querySelector<HTMLAnchorElement>("a[data-watch-link]");
+      if (link) {
+        link.click();
       } else {
-        router.push(`/watch/${video.id}`);
+        window.location.assign(`/watch/${video.id}`);
       }
     },
-    [router, skipNextTransition],
+    [],
   );
+
+  // Restore interaction and slot geometry on BFCache restoration
+  useEffect(() => {
+    const onPageShow = () => {
+      isNavigatingRef.current = false;
+      isAnimatingRef.current = false;
+      pendingIntentRef.current = 0;
+      syncStack(currentIndexRef.current);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [syncStack]);
 
   // =========================================================================
   // WHEEL & TOUCH GESTURE HANDLING WITH SCROLL ACCELERATION & QUEUEING
@@ -1184,7 +1216,13 @@ export function StackedVideoCards({
                   <span className="max-w-[28%] shrink-0 truncate font-mono uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     {date}
                   </span>
-                  <span className="min-w-0 flex-1 truncate px-2 text-center text-[10px] font-semibold tracking-wide text-neutral-900 dark:text-white sm:text-xs">
+                  <span
+                    className="min-w-0 flex-1 truncate px-2 text-center text-[10px] font-semibold tracking-wide text-neutral-900 dark:text-white sm:text-xs"
+                    style={{
+                      viewTransitionName: isFront ? "film-title" : "none",
+                      viewTransitionClass: isFront ? "film-title" : undefined,
+                    } as React.CSSProperties}
+                  >
                     {video.title}
                   </span>
                   <span className="max-w-[30%] shrink-0 truncate text-right font-mono text-neutral-600 dark:text-neutral-300">
@@ -1193,33 +1231,68 @@ export function StackedVideoCards({
                 </div>
 
                 {/* 2. Large Widescreen Video Surface */}
-                <div className="group relative min-h-0 flex-1 overflow-hidden bg-black">
-                  {visible ? (
+                {isFront ? (
+                  <a
+                    href={`/watch/${video.id}`}
+                    data-watch-link
+                    aria-label={`Watch ${video.title}`}
+                    className="group relative min-h-0 flex-1 overflow-hidden bg-black block cursor-pointer"
+                    style={{
+                      viewTransitionName: "film",
+                      viewTransitionClass: "film",
+                    } as React.CSSProperties}
+                    onClick={(e) => {
+                      if (isAnimatingRef.current || isNavigatingRef.current) {
+                        e.preventDefault();
+                        return;
+                      }
+                      isNavigatingRef.current = true;
+                      try {
+                        sessionStorage.setItem("vion_last_active_card_id", video.id);
+                        sessionStorage.setItem("vion_last_active_index", String(currentIndexRef.current));
+                      } catch {}
+                    }}
+                  >
                     <CardVideoPlayer
                       video={video}
                       isActive={isPlaying}
                       isFront={isFront}
                       slot={slot}
                     />
-                  ) : video.thumbnailUrl && slot < 8 ? (
-                    <img
-                      src={video.thumbnailUrl}
-                      alt={video.title}
-                      loading="lazy"
-                      fetchPriority="low"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : null}
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
-                  {isFront && (
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-300 group-hover:opacity-100">
                       <div className="flex h-14 w-14 items-center justify-center rounded-full border border-black/10 bg-white/70 shadow-2xl backdrop-blur-md dark:border-white/20 dark:bg-black/60">
                         <Play className="ml-0.5 h-5 w-5 fill-neutral-900 text-neutral-900 dark:fill-white dark:text-white" />
                       </div>
                     </div>
-                  )}
-                </div>
+                  </a>
+                ) : (
+                  <div
+                    className="group relative min-h-0 flex-1 overflow-hidden bg-black"
+                    style={{
+                      viewTransitionName: "none",
+                    } as React.CSSProperties}
+                  >
+                    {visible ? (
+                      <CardVideoPlayer
+                        video={video}
+                        isActive={isPlaying}
+                        isFront={isFront}
+                        slot={slot}
+                      />
+                    ) : video.thumbnailUrl && slot < 8 ? (
+                      <img
+                        src={video.thumbnailUrl}
+                        alt={video.title}
+                        loading="lazy"
+                        fetchPriority="low"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : null}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
+                  </div>
+                )}
               </div>
             );
           })}

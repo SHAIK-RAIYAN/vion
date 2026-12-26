@@ -1,15 +1,9 @@
 import React, { Suspense } from "react";
 import type { Metadata } from "next";
 import { WatchContent } from "./WatchContent";
+import type { Upload } from "@/types/api";
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
-  const { id } = await params;
-  const canonicalUrl = `/watch/${id}`;
-
+async function fetchVideoById(id: string): Promise<Upload | null> {
   try {
     const apiUrl =
       process.env.BACKEND_URL ||
@@ -21,55 +15,67 @@ export async function generateMetadata({
 
     if (res.ok) {
       const payload = await res.json();
-      const video = payload?.data;
-      if (video) {
-        const isRestricted =
-          video.visibility === "PRIVATE" ||
-          video.visibility === "UNLISTED" ||
-          (video.processingStatus && video.processingStatus !== "COMPLETED");
-        const title = video.title || "Video Wallpaper";
-        const description =
-          video.description?.trim() ||
-          `Watch and download "${title}" live video wallpaper on Vion.`;
-        const rawImage = video.thumbnailUrl || "/og-vion.png";
-        const previewImage = rawImage.startsWith("http")
-          ? rawImage
-          : `https://vion.raiyan.app${rawImage.startsWith("/") ? "" : "/"}${rawImage}`;
-
-        return {
-          title,
-          description,
-          alternates: {
-            canonical: canonicalUrl,
-          },
-          robots: isRestricted
-            ? { index: false, follow: false }
-            : { index: true, follow: true },
-          openGraph: {
-            title: `${title} | Vion — Free Video Wallpaper Library`,
-            description,
-            url: `https://vion.raiyan.app${canonicalUrl}`,
-            type: "video.other",
-            images: [
-              {
-                url: previewImage,
-                width: 1200,
-                height: 630,
-                alt: title,
-              },
-            ],
-          },
-          twitter: {
-            card: "summary_large_image",
-            title: `${title} | Vion — Free Video Wallpaper Library`,
-            description,
-            images: [previewImage],
-          },
-        };
-      }
+      return payload?.data || null;
     }
   } catch {
     // Graceful fallback if backend is waking up or during SSG build
+  }
+  return null;
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const canonicalUrl = `/watch/${id}`;
+
+  const video = await fetchVideoById(id);
+  if (video) {
+    const isRestricted =
+      video.visibility === "PRIVATE" ||
+      video.visibility === "UNLISTED" ||
+      (video.processingStatus && video.processingStatus !== "COMPLETED");
+    const title = video.title || "Video Wallpaper";
+    const description =
+      video.description?.trim() ||
+      `Watch and download "${title}" live video wallpaper on Vion.`;
+    const rawImage = video.thumbnailUrl || "/og-vion.png";
+    const previewImage = rawImage.startsWith("http")
+      ? rawImage
+      : `https://vion.raiyan.app${rawImage.startsWith("/") ? "" : "/"}${rawImage}`;
+
+    return {
+      title,
+      description,
+      alternates: {
+        canonical: canonicalUrl,
+      },
+      robots: isRestricted
+        ? { index: false, follow: false }
+        : { index: true, follow: true },
+      openGraph: {
+        title: `${title} | Vion — Free Video Wallpaper Library`,
+        description,
+        url: `https://vion.raiyan.app${canonicalUrl}`,
+        type: "video.other",
+        images: [
+          {
+            url: previewImage,
+            width: 1200,
+            height: 630,
+            alt: title,
+          },
+        ],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: `${title} | Vion — Free Video Wallpaper Library`,
+        description,
+        images: [previewImage],
+      },
+    };
   }
 
   return {
@@ -109,17 +115,24 @@ export default async function WatchPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const initialVideo = await fetchVideoById(id);
 
   return (
     <Suspense
       fallback={
         <div className="max-w-5xl mx-auto py-6 px-4 space-y-4 animate-pulse">
-          <div className="aspect-video w-full rounded-2xl bg-muted" />
+          <div
+            className="aspect-video w-full rounded-2xl bg-black"
+            style={{
+              viewTransitionName: "film",
+              viewTransitionClass: "film",
+            } as React.CSSProperties}
+          />
           <div className="h-6 bg-muted rounded w-3/4" />
         </div>
       }
     >
-      <WatchContent id={id} />
+      <WatchContent id={id} initialVideo={initialVideo} />
     </Suspense>
   );
 }

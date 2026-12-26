@@ -8,7 +8,6 @@ import { Play, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useViewMode } from "@/context/ViewModeContext";
 import { useCurtainTransition } from "@/components/transitions/CurtainTransitionContext";
-import { animateCardToWatchPage } from "@/lib/heroTransition";
 import { useRouter } from "next/navigation";
 
 interface GalleryGridProps {
@@ -172,25 +171,24 @@ export function GalleryGrid({
                   {dateText}
                 </span>
 
-                <button
-                  type="button"
+                <a
+                  href={`/watch/${video.id}`}
                   onClick={(e) => {
+                    try {
+                      sessionStorage.setItem("vion_last_active_card_id", video.id);
+                    } catch {}
                     const card = e.currentTarget.closest<HTMLElement>(".gallery-card");
-                    if (card) {
-                      animateCardToWatchPage({
-                        cardElement: card,
-                        video,
-                        router,
-                        skipCurtainTransition: skipNextTransition,
-                      });
-                    } else {
-                      router.push(`/watch/${video.id}`);
+                    const preview = card?.querySelector<HTMLElement>(".gallery-preview");
+                    if (preview) {
+                      preview.style.viewTransitionName = "film";
+                      (preview.style as any).viewTransitionClass = "film";
                     }
                   }}
                   className="font-bold text-xs tracking-wide text-neutral-900 dark:text-white truncate text-center flex-1 hover:text-neutral-600 dark:hover:text-neutral-200 transition-colors cursor-pointer"
-                  title={video.title}>
+                  title={video.title}
+                >
                   {video.title}
-                </button>
+                </a>
 
                 <div className="flex items-center gap-1.5 shrink-0 max-w-[140px] sm:max-w-xs justify-end">
                   {video.channel?.profilePictureUrl ? (
@@ -211,29 +209,19 @@ export function GalleryGrid({
               </div>
 
               {/* Cinematic Thumbnail Preview */}
-              <div
-                role="button"
-                tabIndex={0}
+              <a
+                href={`/watch/${video.id}`}
                 onClick={(e) => {
-                  const card = e.currentTarget.closest<HTMLElement>(".gallery-card");
-                  if (card) {
-                    animateCardToWatchPage({
-                      cardElement: card,
-                      video,
-                      router,
-                      skipCurtainTransition: skipNextTransition,
-                    });
-                  } else {
-                    router.push(`/watch/${video.id}`);
-                  }
+                  try {
+                    sessionStorage.setItem("vion_last_active_card_id", video.id);
+                  } catch {}
+                  const target = e.currentTarget;
+                  target.style.viewTransitionName = "film";
+                  (target.style as any).viewTransitionClass = "film";
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    router.push(`/watch/${video.id}`);
-                  }
-                }}
-                className="relative aspect-video w-full bg-black overflow-hidden group/media cursor-pointer block">
+                className="gallery-preview relative aspect-video w-full bg-black overflow-hidden group/media cursor-pointer block"
+                aria-label={`Watch ${video.title}`}
+              >
                 {video.thumbnailUrl ? (
                   <img
                     src={video.thumbnailUrl}
@@ -274,7 +262,7 @@ export function GalleryGrid({
                     {video.viewCount} views
                   </span>
                 </div>
-              </div>
+              </a>
             </div>
           );
         })}

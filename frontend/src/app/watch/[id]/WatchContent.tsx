@@ -41,9 +41,16 @@ import { cn } from "@/lib/utils";
 import { gsap, prefersReducedMotion } from "@/lib/gsap";
 import { useGSAP } from "@gsap/react";
 
-export function WatchContent({ id }: { id: string }) {
-  // Check if this video was passed via seamless hero transition
+export function WatchContent({
+  id,
+  initialVideo,
+}: {
+  id: string;
+  initialVideo?: Upload | null;
+}) {
+  // Check if this video was passed via server render or seamless transition cache
   const [video, setVideo] = useState<Upload | null>(() => {
+    if (initialVideo) return initialVideo;
     if (typeof window !== "undefined") {
       try {
         const cached = sessionStorage.getItem(`vion_hero_video_${id}`);
@@ -56,6 +63,7 @@ export function WatchContent({ id }: { id: string }) {
   });
 
   const [loading, setLoading] = useState(() => {
+    if (initialVideo) return false;
     if (typeof window !== "undefined") {
       try {
         if (sessionStorage.getItem(`vion_hero_video_${id}`)) {
@@ -101,21 +109,6 @@ export function WatchContent({ id }: { id: string }) {
   const router = useRouter();
   const watchContainerRef = useRef<HTMLDivElement>(null);
   const hasInitialVideo = useRef(Boolean(video));
-
-  // Dissolve incoming flying hero overlay cleanly into the live player
-  useEffect(() => {
-    const heroEl = document.getElementById("vion-hero-flying-element");
-    if (heroEl) {
-      gsap.to(heroEl, {
-        opacity: 0,
-        duration: 0.16,
-        ease: "power2.out",
-        onComplete: () => {
-          heroEl.remove();
-        },
-      });
-    }
-  }, []);
 
   // Smooth entrance animation for surrounding items while player remains stable
   useGSAP(
@@ -374,7 +367,13 @@ export function WatchContent({ id }: { id: string }) {
     return (
       <AppShell>
         <div className="max-w-5xl mx-auto py-6 px-4 space-y-4 animate-pulse">
-          <div className="aspect-video w-full rounded-2xl bg-muted" />
+          <div
+            className="aspect-video w-full rounded-2xl bg-black"
+            style={{
+              viewTransitionName: "film",
+              viewTransitionClass: "film",
+            } as React.CSSProperties}
+          />
           <div className="h-6 bg-muted rounded w-3/4" />
           <div className="h-4 bg-muted rounded w-1/3" />
         </div>
@@ -433,13 +432,19 @@ export function WatchContent({ id }: { id: string }) {
       <ReusableErrorBoundary>
         <div ref={watchContainerRef} className="max-w-5xl mx-auto py-4 px-4 space-y-6">
           <div className="watch-details-fade">
-            <CurtainLink
+            <a
               href="/"
-              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+              onClick={(e) => {
+                if (typeof window !== "undefined" && window.history.length > 1 && document.referrer.includes(window.location.host)) {
+                  e.preventDefault();
+                  window.history.back();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Back to Feed
-            </CurtainLink>
+            </a>
           </div>
 
           {/* Real Adaptive HLS Video Player */}
@@ -474,7 +479,13 @@ export function WatchContent({ id }: { id: string }) {
 
           {/* Title & Metadata */}
           <div className="space-y-4 watch-details-fade">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+            <h1
+              className="text-xl sm:text-2xl font-bold tracking-tight text-foreground"
+              style={{
+                viewTransitionName: "film-title",
+                viewTransitionClass: "film-title",
+              } as React.CSSProperties}
+            >
               {video.title}
             </h1>
 

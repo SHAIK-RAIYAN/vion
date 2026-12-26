@@ -18,6 +18,7 @@ import {
   Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { syncVideoElement, getSharedVideoTime } from "@/lib/videoSync";
 
 interface HlsVideoPlayerProps {
   videoId: string;
@@ -142,6 +143,18 @@ export function HlsVideoPlayer({
       hlsRef.current = null;
     }
 
+    const syncPlayback = () => {
+      setIsLoading(false);
+      syncVideoElement(video, {
+        muted: isMuted,
+        autoplay: true,
+        onSynced: (time) => {
+          setCurrentTime(time);
+          currentTimeRef.current = time;
+        },
+      });
+    };
+
     if (manifestUrl) {
       if (Hls.isSupported()) {
         const hls = new Hls({
@@ -165,10 +178,7 @@ export function HlsVideoPlayer({
           // Sort highest resolution first
           setLevels(parsedLevels.sort((a, b) => b.height - a.height));
 
-          // Restore initial progress if specified
-          if (initialProgressSeconds > 0) {
-            video.currentTime = initialProgressSeconds;
-          }
+          syncPlayback();
         });
 
         hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
@@ -196,10 +206,7 @@ export function HlsVideoPlayer({
         // Native HLS for Safari / iOS
         video.src = manifestUrl;
         video.addEventListener("loadedmetadata", () => {
-          setIsLoading(false);
-          if (initialProgressSeconds > 0) {
-            video.currentTime = initialProgressSeconds;
-          }
+          syncPlayback();
         });
         video.addEventListener("error", () => {
           setHasError(true);
@@ -228,9 +235,7 @@ export function HlsVideoPlayer({
         ]);
         setCurrentLevel(0);
 
-        if (initialProgressSeconds > 0) {
-          video.currentTime = initialProgressSeconds;
-        }
+        syncPlayback();
       };
 
       const handleError = () => {
@@ -347,6 +352,21 @@ export function HlsVideoPlayer({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [syncWatchProgress]);
+
+  // Re-synchronize video to deterministic wall clock when page is restored from BFCache
+  useEffect(() => {
+    const onPageShow = () => {
+      const video = videoRef.current;
+      if (video) {
+        syncVideoElement(video, {
+          muted: isMuted,
+          autoplay: true,
+        });
+      }
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [isMuted]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -494,15 +514,20 @@ export function HlsVideoPlayer({
         "relative aspect-video w-full rounded-2xl bg-black overflow-hidden shadow-2xl border border-border/40 select-none group",
         className,
       )}
+      style={{
+        viewTransitionName: "film",
+        viewTransitionClass: "film",
+      } as React.CSSProperties}
     >
       {/* HTML5 Video Element */}
       <video
         ref={videoRef}
         aria-label={title}
         poster={thumbnailUrl || undefined}
+        loop
         playsInline
         onClick={togglePlay}
-        className="w-full h-full object-contain cursor-pointer"
+        className="w-full h-full object-cover cursor-pointer"
       />
 
       {/* PROCESSING STATE BANNER */}

@@ -41,7 +41,7 @@ export function CurtainTransitionOverlay() {
     <div
       ref={overlayRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[9998] select-none will-change-[clip-path]"
+      className="curtain-overlay-initial pointer-events-none fixed inset-0 z-[9998] select-none will-change-[clip-path]"
       style={{
         backgroundColor: CURTAIN_CONFIG.color,
         clipPath: initialClipPath,

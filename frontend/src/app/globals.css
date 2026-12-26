@@ -94,3 +94,214 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
 }
+
+/* =========================================================================
+   NATIVE CROSS-DOCUMENT VIEW TRANSITIONS (VIDEO ZOOM)
+   Implements W3C cross-document View Transition for seamless video zoom
+   between homepage card and watch-page hero player.
+   ========================================================================= */
+
+@view-transition {
+  navigation: auto;
+}
+
+/* Base film shared-element properties */
+.view-transition-film {
+  view-transition-name: film;
+  view-transition-class: film;
+}
+
+/* Ensure isolated stacking context and proper border-radius clipping */
+::view-transition-group(film),
+::view-transition-group(.film) {
+  animation-duration: 900ms;
+  animation-timing-function: cubic-bezier(0.83, 0, 0.17, 1);
+  overflow: clip;
+  border-radius: 1rem;
+  z-index: 100;
+}
+
+::view-transition-image-pair(film),
+::view-transition-image-pair(.film) {
+  isolation: isolate;
+  border-radius: inherit;
+  overflow: clip;
+}
+
+::view-transition-old(film),
+::view-transition-old(.film),
+::view-transition-new(film),
+::view-transition-new(.film) {
+  animation-duration: 900ms;
+  animation-timing-function: cubic-bezier(0.83, 0, 0.17, 1);
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  overflow: clip;
+}
+
+/* Forward Transition (Home -> Watch) */
+::view-transition-old(film),
+::view-transition-old(.film) {
+  animation-name: film-fade-out-forward;
+}
+
+::view-transition-new(film),
+::view-transition-new(.film) {
+  animation-name: film-fade-in-forward;
+}
+
+@keyframes film-fade-out-forward {
+  0% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes film-fade-in-forward {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* Reverse Transition (Watch -> Home via browser back or back button) */
+html[data-transition-direction="back"] ::view-transition-old(film),
+html[data-transition-direction="back"] ::view-transition-old(.film),
+:root:active-view-transition-type(back) ::view-transition-old(film),
+:root:active-view-transition-type(back) ::view-transition-old(.film) {
+  animation-name: film-fade-out-reverse;
+}
+
+html[data-transition-direction="back"] ::view-transition-new(film),
+html[data-transition-direction="back"] ::view-transition-new(.film),
+:root:active-view-transition-type(back) ::view-transition-new(film),
+:root:active-view-transition-type(back) ::view-transition-new(.film) {
+  animation-name: film-fade-in-reverse;
+}
+
+@keyframes film-fade-out-reverse {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes film-fade-in-reverse {
+  0% {
+    opacity: 0;
+  }
+  45% {
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* =========================================================================
+   OPTIONAL FILM TITLE TRANSITION
+   ========================================================================= */
+::view-transition-group(film-title) {
+  animation-duration: 900ms;
+  animation-timing-function: cubic-bezier(0.83, 0, 0.17, 1);
+  overflow: clip;
+}
+
+::view-transition-old(film-title),
+::view-transition-new(film-title) {
+  animation-duration: 900ms;
+  animation-timing-function: cubic-bezier(0.83, 0, 0.17, 1);
+  height: 100%;
+  width: 100%;
+}
+
+/* =========================================================================
+   SURROUNDING ROOT CONTENT ANIMATION
+   Outgoing page fades away promptly; incoming page softly reveals beneath.
+   ========================================================================= */
+::view-transition-old(root) {
+  animation: 320ms ease-out both vion-root-fade-out;
+}
+
+::view-transition-new(root) {
+  animation: 580ms cubic-bezier(0.83, 0, 0.17, 1) 280ms both vion-root-fade-in;
+}
+
+html[data-transition-direction="back"] ::view-transition-old(root),
+:root:active-view-transition-type(back) ::view-transition-old(root) {
+  animation: 280ms ease-out both vion-root-fade-out;
+}
+
+html[data-transition-direction="back"] ::view-transition-new(root),
+:root:active-view-transition-type(back) ::view-transition-new(root) {
+  animation: 550ms cubic-bezier(0.83, 0, 0.17, 1) 320ms both vion-root-fade-in;
+}
+
+@keyframes vion-root-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vion-root-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Prevent curtain overlay from flashing during cross-document navigation when session is active */
+html.vion-welcomed .curtain-overlay-initial {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* =========================================================================
+   PREFERS REDUCED MOTION OVERRIDE
+   ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(film),
+  ::view-transition-group(.film),
+  ::view-transition-old(film),
+  ::view-transition-old(.film),
+  ::view-transition-new(film),
+  ::view-transition-new(.film),
+  ::view-transition-group(film-title),
+  ::view-transition-old(film-title),
+  ::view-transition-new(film-title),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+  }
+}
+
